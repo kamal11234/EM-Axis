@@ -23,6 +23,8 @@ import Profile from "./reporter/Profile/Profile";
 import Settings from "./reporter/Settings/Settings";
 import CreateNews from "./reporter/CreateNews/CreateNews";
 import NewsWorkspace from "./reporter/NewsWorkspace/NewsWorkspace";
+import MyNews from "./reporter/mynews/Mynews";
+
 
 // Reporter layout
 import DashboardLayout from "./layout/DashboardLayout/DashboardLayout";
@@ -41,7 +43,7 @@ import NewsReview from "./editor/NewsReview/NewsReview.jsx";
 import EditorSettings from "./editor/Settings/Settings.jsx";
 
 // Channel Head dashboard
-import ChannelHeadDashboard from "./channel-head/dashboard/dashboard.jsx";
+import HeadDashboard from "./channel-head/headdashboard/Headdashboard.jsx";
 
 import "./theme.css";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -161,7 +163,10 @@ function EditorRoute({ children }) {
 function ChannelHeadRoute({ children }) {
   return (
     <RoleGuard allowedRole="channel_head">
-      {children}
+       <HeadLayout>
+             {children}
+       </HeadLayout>
+   
     </RoleGuard>
   );
 }
@@ -210,6 +215,17 @@ function App() {
               </ReporterRoute>
             }
           />
+
+
+         
+<Route
+  path="/reporter/my-news"
+  element={
+    <ReporterRoute>
+      <MyNews />
+    </ReporterRoute>
+  }
+/>
 
           <Route
             path="/reporter/create-news"
@@ -363,14 +379,10 @@ function App() {
               CHANNEL HEAD MODULE
           ================================== */}
 
-          <Route
-            path="/channel-head-dashboard"
-            element={
-              <ChannelHeadRoute>
-                <ChannelHeadDashboard />
-              </ChannelHeadRoute>
-            }
-          />
+         <Route
+  path="/channel-head/dashboard"
+  element={<HeadDashboard />}
+/>
 
           {/* ==================================
               UNKNOWN ROUTES

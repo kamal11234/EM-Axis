@@ -347,3 +347,104 @@
     font-size: 11px;
   }
 }
+
+
+/* ==========================================
+   EDITOR NAVBAR NOTIFICATION COUNT
+========================================== */
+
+.editor-notification-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 13px;
+  background: #f3edff;
+  cursor: pointer;
+  overflow: visible;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.editor-notification-btn:hover {
+  background: #e7dcff;
+  transform: translateY(-1px);
+}
+
+.editor-notification-bell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+  line-height: 1;
+}
+
+/* Red unread notification badge */
+.editor-notification-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 10;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+
+  background: #ef3340;
+  color: #ffffff;
+
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+
+  box-shadow: 0 2px 6px rgba(239, 51, 64, 0.3);
+  animation: notificationBadgePop 0.2s ease-out;
+}
+
+/* Wider badge for 2+ digits */
+.editor-notification-count {
+  min-width: 22px;
+  border-radius: 12px;
+}
+
+/* Badge animation */
+@keyframes notificationBadgePop {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.5;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Mobile adjustment */
+@media (max-width: 480px) {
+  .editor-notification-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .editor-notification-count {
+    top: -5px;
+    right: -5px;
+    min-width: 20px;
+    height: 20px;
+    font-size: 10px;
+  }
+}

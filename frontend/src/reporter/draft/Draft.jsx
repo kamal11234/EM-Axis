@@ -46,18 +46,25 @@ function formatTime(value) {
 
 function mapDraft(record) {
   return {
-    id: record.id,
-    displayId: `DRF${String(record.id).padStart(3, "0")}`,
-    title: record.news_slug || "",
-    format: record.news_format || "",
-    createdAt: record.created_at,
-    updatedAt: record.updated_at || record.created_at,
+    id: record.id ?? record.news_id,
+    displayId: `DRF${String(record.id ?? record.news_id).padStart(3, "0")}`,
+    title: record.news_slug || record.title || "",
+    format: record.news_format || record.format || "",
+    createdAt: record.created_at || record.createdAt,
+    updatedAt:
+      record.updated_at ||
+      record.updatedAt ||
+      record.created_at ||
+      record.createdAt,
     location: record.location || "",
-    eventDate: record.event_date || "",
+    eventDate: record.event_date || record.eventDate || "",
     script: record.script || "",
-    breakingNews: Boolean(record.breaking_news),
-    mediaFiles: record.media_files || {},
+    breakingNews: Boolean(record.breaking_news ?? record.breakingNews),
+    mediaFiles: record.media_files || record.mediaFiles || {},
     status: "In Progress",
+
+    // Original database record is passed to My News.
+    raw: record,
   };
 }
 
@@ -151,6 +158,24 @@ function Draft() {
     startIndex + ROWS_PER_PAGE
   );
 
+  // VIEW: Open the selected draft in My News.
+  const handleView = (draft) => {
+    if (draft.id == null || draft.id === "") {
+      toast.error("Draft ID not found. Unable to open this draft.");
+      return;
+    }
+
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: draft.id,
+        isDraft: true,
+        newsDetails: draft.raw,
+        previousPath: "/reporter/draft",
+      },
+    });
+  };
+
+  // EDIT: Keep the existing edit workflow.
   const handleContinueEdit = (draft) => {
     toast.info(`Opening ${draft.displayId} for editing.`);
 
@@ -171,28 +196,7 @@ function Draft() {
     });
   };
 
-  const handleView = (draft) => {
-    const details =
-      `Draft ID: ${draft.displayId}\n` +
-      `News Title: ${draft.title || "Untitled"}\n` +
-      `Format: ${draft.format || "Not specified"}\n` +
-      `Location: ${draft.location || "Not added"}\n` +
-      `Event Date: ${formatDate(draft.eventDate)}\n` +
-      `Created: ${formatDate(draft.createdAt)}, ${formatTime(draft.createdAt)}\n` +
-      `Last Updated: ${formatDate(draft.updatedAt)}, ${formatTime(draft.updatedAt)}\n` +
-      `Status: ${draft.status}\n\n` +
-      `Script:\n${draft.script || "No script saved yet."}`;
-
-    toast.info(details, {
-      autoClose: 8000,
-      closeOnClick: false,
-      style: {
-        whiteSpace: "pre-line",
-        width: "100%",
-      },
-    });
-  };
-
+  // DELETE: Keep the existing delete workflow.
   const handleDelete = async (draft) => {
     setConfirmDelete(null);
     setDeletingId(draft.id);
@@ -250,6 +254,7 @@ function Draft() {
       <div className="draft-page-header">
         <div className="draft-heading">
           <div className="draft-heading-icon">▤</div>
+
           <div>
             <h1>Draft</h1>
             <p>
@@ -261,6 +266,7 @@ function Draft() {
         <div className="draft-top-controls">
           <div className="draft-search">
             <span className="draft-search-icon">⌕</span>
+
             <input
               type="text"
               placeholder="Search by News ID/Title"
@@ -290,6 +296,7 @@ function Draft() {
 
           <div className="draft-filter">
             <span>▽</span>
+
             <select
               value={formatFilter}
               onChange={(event) => {
@@ -299,6 +306,7 @@ function Draft() {
               aria-label="Filter by format"
             >
               <option value="All Formats">All Formats</option>
+
               {[...new Set(drafts.map((draft) => draft.format))]
                 .filter(Boolean)
                 .map((format) => (
@@ -315,6 +323,7 @@ function Draft() {
         <div className="draft-notice" role="status">
           <span>✓</span>
           <p>{notice}</p>
+
           <button
             type="button"
             onClick={() => setNotice("")}
@@ -328,6 +337,7 @@ function Draft() {
       {error && (
         <div className="draft-notice" role="alert">
           <p>{error}</p>
+
           <button
             type="button"
             onClick={fetchDrafts}
@@ -348,13 +358,17 @@ function Draft() {
             Delete {confirmDelete.displayId}
             {confirmDelete.title ? ` — "${confirmDelete.title}"` : ""}?
           </p>
+
           <button
             type="button"
             onClick={() => handleDelete(confirmDelete)}
             disabled={deletingId !== null}
           >
-            {deletingId === confirmDelete.id ? "Deleting..." : "Confirm Delete"}
+            {deletingId === confirmDelete.id
+              ? "Deleting..."
+              : "Confirm Delete"}
           </button>
+
           <button
             type="button"
             onClick={() => setConfirmDelete(null)}
@@ -486,8 +500,8 @@ function Draft() {
                           type="button"
                           className="draft-action-button draft-view-button"
                           onClick={() => handleView(draft)}
-                          title="View draft"
-                          aria-label={`View ${draft.displayId}`}
+                          title="View draft in My News"
+                          aria-label={`View ${draft.displayId} in My News`}
                         >
                           👀
                         </button>
@@ -520,9 +534,13 @@ function Draft() {
                 <tr>
                   <td colSpan="7" className="draft-empty-state">
                     <div className="draft-empty-icon">⌕</div>
+
                     <strong>
-                      {error ? "Drafts could not be loaded" : "No drafts found"}
+                      {error
+                        ? "Drafts could not be loaded"
+                        : "No drafts found"}
                     </strong>
+
                     <p>
                       {error
                         ? "Check your backend connection and try again."

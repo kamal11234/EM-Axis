@@ -1,6 +1,14 @@
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { toast } from "react-toastify";
 import "./totalNews.css";
 
@@ -62,25 +70,64 @@ function normalizeFormat(value) {
 
   const normalized = String(value).trim().toLowerCase();
 
-  if (normalized === "one-to-one" || normalized === "one to one") {
+  if (
+    normalized === "one-to-one" ||
+    normalized === "one to one"
+  ) {
     return "One to One";
   }
 
-  if (normalized === "wkt tiktak") return "WKT Tiktak";
+  if (normalized === "wkt tiktak") {
+    return "WKT Tiktak";
+  }
 
   return value;
 }
 
+function normalizeStatus(value) {
+  const normalized = String(value || "Pending")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+
+  const statusMap = {
+    draft: "Draft",
+    pending: "Pending",
+    submitted: "Pending",
+    "in review": "Pending",
+    "under review": "Pending",
+    approved: "Approved",
+    published: "Published",
+    rejected: "Rejected",
+    "correction required": "Correction Required",
+    "needs changes": "Correction Required",
+    "changes required": "Correction Required",
+  };
+
+  return statusMap[normalized] || "Pending";
+}
+
 function mapNewsRecord(item) {
-  const createdAt = item.created_at || item.createdAt || null;
-  const eventDate = item.event_date || item.eventDate || createdAt;
+  const createdAt =
+    item.created_at || item.createdAt || null;
+
+  const eventDate =
+    item.event_date || item.eventDate || createdAt;
 
   return {
-    id: String(item.id),
-    databaseId: item.id,
-    title: item.news_slug || item.title || "Untitled News",
+    id: String(item.id ?? item.news_id ?? item.newsId ?? ""),
+    databaseId: item.id ?? item.news_id ?? item.newsId ?? "",
+    title:
+      item.news_slug ||
+      item.title ||
+      item.news_title ||
+      item.newsTitle ||
+      "Untitled News",
     format: normalizeFormat(
-      item.news_format || item.newsFormat || item.format
+      item.news_format ||
+        item.newsFormat ||
+        item.format
     ),
     date: createdAt
       ? new Date(createdAt).toISOString().slice(0, 10)
@@ -89,22 +136,37 @@ function mapNewsRecord(item) {
     time: formatTime(createdAt),
     eventDate,
     location: item.location || "—",
-    status: item.status || "Pending",
-    script: item.script || "",
-    breakingNews: Boolean(item.breaking_news ?? item.breakingNews),
-    editorFeedback: item.editor_feedback || item.editorFeedback || "",
+    status: normalizeStatus(
+      item.status ??
+        item.news_status ??
+        item.newsStatus
+    ),
+    script:
+      item.script ||
+      item.news_script ||
+      item.content ||
+      item.description ||
+      "",
+    breakingNews: Boolean(
+      item.breaking_news ?? item.breakingNews
+    ),
+    editorFeedback:
+      item.editor_feedback ||
+      item.editorFeedback ||
+      "",
+    raw: item,
   };
 }
 
 function TotalNews() {
   const location = useLocation();
+  const navigate = useNavigate();
 
   const [news, setNews] = useState([]);
   const [search, setSearch] = useState("");
   const [format, setFormat] = useState("All");
   const [status, setStatus] = useState("All");
   const [selectedDate, setSelectedDate] = useState("");
-  const [selectedNews, setSelectedNews] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -118,44 +180,84 @@ function TotalNews() {
       const storedUser = sessionStorage.getItem("emAxisUser");
 
       if (!storedUser) {
-        throw new Error("Login session not found. Please log in again.");
+        throw new Error(
+          "Login session not found. Please log in again."
+        );
       }
 
-      let user;
+      let parsedUser;
 
       try {
-        user = JSON.parse(storedUser);
+        parsedUser = JSON.parse(storedUser);
       } catch {
-        throw new Error("Invalid login session. Please log in again.");
+        throw new Error(
+          "Invalid login session. Please log in again."
+        );
       }
 
-      const reporterId = Number(user?.id);
+      const user = parsedUser?.user || parsedUser;
+
+      const rawReporterId =
+        user?.id ?? user?.user_id ?? user?.userId;
+
+      const reporterId = Number(rawReporterId);
+
       const role = String(user?.role || "")
         .trim()
         .toLowerCase()
         .replace(/[\s-]+/g, "_");
 
-      if (!Number.isInteger(reporterId) || reporterId < 1) {
-        throw new Error("Reporter ID is missing. Please log in again.");
+      if (
+        rawReporterId == null ||
+        rawReporterId === "" ||
+        !Number.isInteger(reporterId) ||
+        reporterId < 1
+      ) {
+        throw new Error(
+          "Reporter ID is missing. Please log in again."
+        );
       }
 
       if (role !== "reporter") {
-        throw new Error("Please log in with a reporter account.");
+        throw new Error(
+          "Please log in with a reporter account."
+        );
       }
 
+      const token = sessionStorage.getItem("token");
+
       const response = await fetch(
-        `${API_BASE}/api/news/reporter/${reporterId}`
+        `${API_BASE}/api/news/reporter/${encodeURIComponent(
+          reporterId
+        )}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+        }
       );
 
       const result = await response.json().catch(() => ({}));
 
-      if (!response.ok || !result.success) {
+      if (!response.ok || result?.success === false) {
         throw new Error(
-          result.message || "Unable to fetch your news records."
+          result.message ||
+            result.error ||
+            "Unable to fetch your news records."
         );
       }
 
-      const records = Array.isArray(result.news) ? result.news : [];
+      const records = Array.isArray(result.news)
+        ? result.news
+        : Array.isArray(result.data?.news)
+          ? result.data.news
+          : Array.isArray(result.data)
+            ? result.data
+            : [];
 
       setNews(records.map(mapNewsRecord));
     } catch (err) {
@@ -167,6 +269,7 @@ function TotalNews() {
           : err.message || "Unable to load news records.";
 
       setError(errorMessage);
+      setNews([]);
       toast.error(errorMessage);
     } finally {
       setLoading(false);
@@ -176,6 +279,27 @@ function TotalNews() {
   useEffect(() => {
     fetchNews();
   }, [fetchNews, location.key, location.state?.refresh]);
+
+  // OPEN SELECTED NEWS IN MY NEWS PAGE
+  const handleViewNews = (item) => {
+    if (
+      !item ||
+      item.databaseId == null ||
+      item.databaseId === ""
+    ) {
+      toast.error("News ID not found. Unable to open this news.");
+      return;
+    }
+
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: item.databaseId,
+        isDraft: item.status === "Draft",
+        newsDetails: item.raw,
+        previousPath: `${location.pathname}${location.search}`,
+      },
+    });
+  };
 
   // FILTER NEWS
   const filteredNews = useMemo(() => {
@@ -188,13 +312,21 @@ function TotalNews() {
         item.id.toLowerCase().includes(searchText) ||
         item.location.toLowerCase().includes(searchText);
 
-      const formatMatch = format === "All" || item.format === format;
+      const formatMatch =
+        format === "All" || item.format === format;
 
-      const statusMatch = status === "All" || item.status === status;
+      const statusMatch =
+        status === "All" || item.status === status;
 
-      const dateMatch = !selectedDate || item.date === selectedDate;
+      const dateMatch =
+        !selectedDate || item.date === selectedDate;
 
-      return searchMatch && formatMatch && statusMatch && dateMatch;
+      return (
+        searchMatch &&
+        formatMatch &&
+        statusMatch &&
+        dateMatch
+      );
     });
   }, [news, search, format, status, selectedDate]);
 
@@ -202,10 +334,18 @@ function TotalNews() {
   const counts = useMemo(
     () => ({
       total: news.length,
-      published: news.filter((item) => item.status === "Published").length,
-      approved: news.filter((item) => item.status === "Approved").length,
-      pending: news.filter((item) => item.status === "Pending").length,
-      rejected: news.filter((item) => item.status === "Rejected").length,
+      published: news.filter(
+        (item) => item.status === "Published"
+      ).length,
+      approved: news.filter(
+        (item) => item.status === "Approved"
+      ).length,
+      pending: news.filter(
+        (item) => item.status === "Pending"
+      ).length,
+      rejected: news.filter(
+        (item) => item.status === "Rejected"
+      ).length,
     }),
     [news]
   );
@@ -226,9 +366,12 @@ function TotalNews() {
         <section className="total-news-heading">
           <div className="total-heading-left">
             <div className="total-heading-icon">📰</div>
+
             <div>
               <h1>Total News</h1>
-              <p>Manage and track all your submitted news stories.</p>
+              <p>
+                Manage and track all your submitted news stories.
+              </p>
             </div>
           </div>
 
@@ -245,8 +388,12 @@ function TotalNews() {
               <span className="summary-icon">📰</span>
               <span className="summary-caption">All Records</span>
             </div>
-            <strong className="summary-number">{counts.total}</strong>
-            <span className="summary-description">Total news stories</span>
+            <strong className="summary-number">
+              {counts.total}
+            </strong>
+            <span className="summary-description">
+              Total news stories
+            </span>
           </div>
 
           <div className="total-summary-card summary-green">
@@ -254,8 +401,12 @@ function TotalNews() {
               <span className="summary-icon">✓</span>
               <span className="summary-caption">Published</span>
             </div>
-            <strong className="summary-number">{counts.published}</strong>
-            <span className="summary-description">Published stories</span>
+            <strong className="summary-number">
+              {counts.published}
+            </strong>
+            <span className="summary-description">
+              Published stories
+            </span>
           </div>
 
           <div className="total-summary-card summary-purple">
@@ -263,8 +414,12 @@ function TotalNews() {
               <span className="summary-icon">✓</span>
               <span className="summary-caption">Approved</span>
             </div>
-            <strong className="summary-number">{counts.approved}</strong>
-            <span className="summary-description">Approved stories</span>
+            <strong className="summary-number">
+              {counts.approved}
+            </strong>
+            <span className="summary-description">
+              Approved stories
+            </span>
           </div>
 
           <div className="total-summary-card summary-orange">
@@ -272,8 +427,12 @@ function TotalNews() {
               <span className="summary-icon">◷</span>
               <span className="summary-caption">Pending</span>
             </div>
-            <strong className="summary-number">{counts.pending}</strong>
-            <span className="summary-description">Awaiting review</span>
+            <strong className="summary-number">
+              {counts.pending}
+            </strong>
+            <span className="summary-description">
+              Awaiting review
+            </span>
           </div>
 
           <div className="total-summary-card summary-red">
@@ -281,8 +440,12 @@ function TotalNews() {
               <span className="summary-icon">!</span>
               <span className="summary-caption">Rejected</span>
             </div>
-            <strong className="summary-number">{counts.rejected}</strong>
-            <span className="summary-description">Rejected stories</span>
+            <strong className="summary-number">
+              {counts.rejected}
+            </strong>
+            <span className="summary-description">
+              Rejected stories
+            </span>
           </div>
         </section>
 
@@ -306,12 +469,15 @@ function TotalNews() {
           <div className="total-filter-grid">
             <label className="total-filter-field total-search-field">
               <span>Search News</span>
+
               <div className="total-search-box">
                 <span className="total-search-icon">⌕</span>
                 <input
                   type="search"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
                   placeholder="Search headline, ID or location..."
                 />
               </div>
@@ -321,7 +487,9 @@ function TotalNews() {
               <span>News Format</span>
               <select
                 value={format}
-                onChange={(event) => setFormat(event.target.value)}
+                onChange={(event) =>
+                  setFormat(event.target.value)
+                }
               >
                 {formats.map((item) => (
                   <option key={item} value={item}>
@@ -335,7 +503,9 @@ function TotalNews() {
               <span>News Status</span>
               <select
                 value={status}
-                onChange={(event) => setStatus(event.target.value)}
+                onChange={(event) =>
+                  setStatus(event.target.value)
+                }
               >
                 {statuses.map((item) => (
                   <option key={item} value={item}>
@@ -350,7 +520,9 @@ function TotalNews() {
               <input
                 type="date"
                 value={selectedDate}
-                onChange={(event) => setSelectedDate(event.target.value)}
+                onChange={(event) =>
+                  setSelectedDate(event.target.value)
+                }
               />
             </label>
           </div>
@@ -365,7 +537,9 @@ function TotalNews() {
               format !== "All" ||
               status !== "All" ||
               selectedDate) && (
-              <span className="total-filter-active">Filters applied</span>
+              <span className="total-filter-active">
+                Filters applied
+              </span>
             )}
           </div>
         </section>
@@ -396,20 +570,30 @@ function TotalNews() {
                   <th>CREATED DATE</th>
                   <th>LOCATION</th>
                   <th>STATUS</th>
-                  <th className="total-action-heading">ACTIONS</th>
+                  <th className="total-action-heading">
+                    ACTIONS
+                  </th>
                 </tr>
               </thead>
 
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="total-empty-state">
-                      <strong>Loading news from database...</strong>
+                    <td
+                      colSpan={7}
+                      className="total-empty-state"
+                    >
+                      <strong>
+                        Loading news from database...
+                      </strong>
                     </td>
                   </tr>
                 ) : filteredNews.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="total-empty-state">
+                    <td
+                      colSpan={7}
+                      className="total-empty-state"
+                    >
                       <div className="total-empty-icon">📰</div>
 
                       <strong>
@@ -427,7 +611,10 @@ function TotalNews() {
                       </p>
 
                       {news.length > 0 && (
-                        <button type="button" onClick={resetFilters}>
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                        >
                           Clear Filters
                         </button>
                       )}
@@ -447,6 +634,7 @@ function TotalNews() {
                           <div className="total-news-thumbnail">
                             {item.title.charAt(0).toUpperCase()}
                           </div>
+
                           <div className="total-headline-text">
                             <strong>{item.title}</strong>
                             <span>News Story</span>
@@ -455,7 +643,9 @@ function TotalNews() {
                       </td>
 
                       <td>
-                        <span className="total-format-tag">{item.format}</span>
+                        <span className="total-format-tag">
+                          {item.format}
+                        </span>
                       </td>
 
                       <td>
@@ -487,9 +677,9 @@ function TotalNews() {
                           <button
                             type="button"
                             className="total-action-btn action-view"
-                            title="View news"
+                            title="View news details"
                             aria-label={`View ${item.title}`}
-                            onClick={() => setSelectedNews(item)}
+                            onClick={() => handleViewNews(item)}
                           >
                             👀
                           </button>
@@ -510,104 +700,6 @@ function TotalNews() {
           </div>
         </section>
       </main>
-
-      {/* NEWS DETAILS MODAL */}
-      {selectedNews && (
-        <div
-          className="total-modal-overlay"
-          onClick={() => setSelectedNews(null)}
-        >
-          <div
-            className="total-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="total-modal-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="total-modal-header">
-              <div>
-                <span className="total-modal-eyebrow">
-                  DATABASE ID · {selectedNews.databaseId}
-                </span>
-                <h2 id="total-modal-title">News Details</h2>
-              </div>
-
-              <button
-                type="button"
-                className="total-modal-close"
-                onClick={() => setSelectedNews(null)}
-                aria-label="Close modal"
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="total-view-details">
-              <div className="total-view-title">
-                <span className="total-view-title-icon">📰</span>
-                <div>
-                  <span>NEWS HEADLINE</span>
-                  <h3>{selectedNews.title}</h3>
-                </div>
-              </div>
-
-              <div className="total-detail-grid">
-                <div className="total-detail-item">
-                  <span>News ID</span>
-                  <strong>{selectedNews.id}</strong>
-                </div>
-
-                <div className="total-detail-item">
-                  <span>Format</span>
-                  <strong>{selectedNews.format}</strong>
-                </div>
-
-                <div className="total-detail-item">
-                  <span>Created Date</span>
-                  <strong>{selectedNews.displayDate}</strong>
-                </div>
-
-                <div className="total-detail-item">
-                  <span>Time</span>
-                  <strong>{selectedNews.time}</strong>
-                </div>
-
-                <div className="total-detail-item">
-                  <span>Location</span>
-                  <strong>{selectedNews.location}</strong>
-                </div>
-
-                <div className="total-detail-item">
-                  <span>Status</span>
-                  <strong>{selectedNews.status}</strong>
-                </div>
-              </div>
-
-              <div className="total-preview-script">
-                <strong>News Script</strong>
-                <p>{selectedNews.script || "No script available."}</p>
-              </div>
-
-              {selectedNews.editorFeedback && (
-                <div className="total-preview-script">
-                  <strong>Editor Feedback</strong>
-                  <p>{selectedNews.editorFeedback}</p>
-                </div>
-              )}
-
-              <div className="total-modal-footer">
-                <button
-                  type="button"
-                  className="total-modal-secondary"
-                  onClick={() => setSelectedNews(null)}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

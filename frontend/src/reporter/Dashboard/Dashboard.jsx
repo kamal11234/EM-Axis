@@ -5,7 +5,9 @@ import { toast } from "react-toastify";
 import "./dashboard.css";
 import repoimg from "../../assets/repoimg.png";
 
-const API_URL = "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/$/, "");
 
 function getStoredUser() {
   try {
@@ -18,7 +20,10 @@ function getStoredUser() {
 function normalizeStatus(value) {
   const status = String(value || "").trim().toLowerCase();
 
-  if (status === "correction required" || status === "correction_required") {
+  if (
+    status === "correction required" ||
+    status === "correction_required"
+  ) {
     return "Correction Required";
   }
 
@@ -33,7 +38,10 @@ function formatDate(value) {
   if (!value) return "Date not available";
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Date not available";
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date not available";
+  }
 
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -46,6 +54,7 @@ function timeAgo(value) {
   if (!value) return "Recently";
 
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return "Recently";
 
   const seconds = Math.max(
@@ -59,6 +68,39 @@ function timeAgo(value) {
   if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
 
   return formatDate(value);
+}
+
+function getResponseArray(data, key) {
+  if (Array.isArray(data?.[key])) return data[key];
+  if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data)) return data;
+  return [];
+}
+
+function normalizeNews(item, isDraft = false) {
+  return {
+    ...item,
+    id: item.id ?? item.news_id ?? item.draft_id,
+    title:
+      item.title ||
+      item.news_slug ||
+      item.newsSlug ||
+      "Untitled News",
+    type:
+      item.format ||
+      item.news_format ||
+      item.newsFormat ||
+      "Text",
+    area: item.location || "Location not specified",
+    date:
+      item.updated_at ||
+      item.created_at ||
+      item.event_date ||
+      item.eventDate ||
+      "",
+    status: isDraft ? "Draft" : normalizeStatus(item.status),
+    isDraft,
+  };
 }
 
 function Dashboard() {
@@ -91,7 +133,7 @@ function Dashboard() {
   const [newsError, setNewsError] = useState("");
   const [notificationError, setNotificationError] = useState("");
 
-  // FETCH REAL NEWS AND DRAFTS
+  // FETCH SUBMITTED NEWS AND DRAFTS
   useEffect(() => {
     let cancelled = false;
 
@@ -101,7 +143,6 @@ function Dashboard() {
         setDrafts([]);
         setNewsError("Please log in again to load your news.");
         setLoadingNews(false);
-        toast.error("Please log in again to load your news.");
         return;
       }
 
@@ -114,8 +155,10 @@ function Dashboard() {
           fetch(`${API_URL}/api/news/drafts/${reporterId}`),
         ]);
 
-        const newsData = await newsResponse.json();
-        const draftsData = await draftsResponse.json();
+        const [newsData, draftsData] = await Promise.all([
+          newsResponse.json(),
+          draftsResponse.json(),
+        ]);
 
         if (!newsResponse.ok || newsData.success === false) {
           throw new Error(newsData.message || "Unable to load news.");
@@ -127,25 +170,13 @@ function Dashboard() {
 
         if (cancelled) return;
 
-        const submittedNews = (newsData.news || []).map((item) => ({
-          id: item.id,
-          title: item.title || item.news_slug || "Untitled News",
-          type: item.format || item.news_format || "Text",
-          area: item.location || "Location not specified",
-          date: item.created_at || item.event_date || "",
-          status: normalizeStatus(item.status),
-          isDraft: false,
-        }));
+        const submittedNews = getResponseArray(newsData, "news").map(
+          (item) => normalizeNews(item, false)
+        );
 
-        const reporterDrafts = (draftsData.drafts || []).map((item) => ({
-          id: item.id,
-          title: item.news_slug || "Untitled Draft",
-          type: item.news_format || "Text",
-          area: item.location || "Location not specified",
-          date: item.updated_at || item.created_at || "",
-          status: "Draft",
-          isDraft: true,
-        }));
+        const reporterDrafts = getResponseArray(draftsData, "drafts").map(
+          (item) => normalizeNews(item, true)
+        );
 
         setNews(submittedNews);
         setDrafts(reporterDrafts);
@@ -172,7 +203,7 @@ function Dashboard() {
     };
   }, [reporterId]);
 
-  // FETCH REAL NOTIFICATIONS
+  // FETCH NOTIFICATIONS
   useEffect(() => {
     let cancelled = false;
 
@@ -224,29 +255,34 @@ function Dashboard() {
   }, [reporterId]);
 
   // COMBINE NEWS AND DRAFTS
-  const allNews = useMemo(() => [...drafts, ...news], [drafts, news]);
+  const allNews = useMemo(
+    () => [...drafts, ...news],
+    [drafts, news]
+  );
 
-  // SEARCH AND FILTERS
+  // SEARCH AND FILTER
   const filteredNews = useMemo(() => {
     const search = searchText.toLowerCase().trim();
 
     return allNews.filter((item) => {
+      const title = String(item.title || "").toLowerCase();
+      const type = String(item.type || "").toLowerCase();
+      const area = String(item.area || "").toLowerCase();
+      const itemStatus = String(item.status || "").toLowerCase();
       const itemDate = item.date ? String(item.date).slice(0, 10) : "";
 
       const matchesSearch =
-        item.title.toLowerCase().includes(search) ||
-        item.type.toLowerCase().includes(search) ||
-        item.area.toLowerCase().includes(search) ||
-        item.status.toLowerCase().includes(search) ||
-        String(item.id).includes(search);
+        title.includes(search) ||
+        type.includes(search) ||
+        area.includes(search) ||
+        itemStatus.includes(search) ||
+        String(item.id ?? "").includes(search);
 
       const matchesType =
-        newsType === "All" ||
-        item.type.toLowerCase() === newsType.toLowerCase();
+        newsType === "All" || type === newsType.toLowerCase();
 
       const matchesStatus =
-        status === "All" ||
-        item.status.toLowerCase() === status.toLowerCase();
+        status === "All" || itemStatus === status.toLowerCase();
 
       const matchesFromDate = !fromDate || itemDate >= fromDate;
       const matchesToDate = !toDate || itemDate <= toDate;
@@ -270,11 +306,12 @@ function Dashboard() {
     toast.info("All filters have been cleared.");
   };
 
-  // LIVE STATUS COUNTS
+  // STATUS COUNTS
   const statusCounts = useMemo(() => {
     const count = (statusName) =>
       allNews.filter(
-        (item) => item.status.toLowerCase() === statusName.toLowerCase()
+        (item) =>
+          String(item.status).toLowerCase() === statusName.toLowerCase()
       ).length;
 
     return {
@@ -295,9 +332,11 @@ function Dashboard() {
     { name: "Rejected", icon: "!", className: "rejected" },
   ];
 
-  // NOTIFICATION DISPLAY HELPERS
   const getNotificationTitle = (item) =>
-    item.title || item.notification_title || item.type || "Notification";
+    item.title ||
+    item.notification_title ||
+    item.type ||
+    "Notification";
 
   const getNotificationMessage = (item) =>
     item.message ||
@@ -307,6 +346,22 @@ function Dashboard() {
 
   const getNotificationDate = (item) =>
     item.created_at || item.createdAt || item.timestamp;
+
+  // OPEN SELECTED NEWS IN MY NEWS PAGE
+  const handleViewNews = (item) => {
+    if (!item || item.id == null) {
+      toast.error("News ID not found. Please refresh the dashboard.");
+      return;
+    }
+
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: item.id,
+        isDraft: Boolean(item.isDraft),
+        newsDetails: item,
+      },
+    });
+  };
 
   return (
     <div className="dashboard-content">
@@ -329,7 +384,6 @@ function Dashboard() {
 
       {/* MAIN DASHBOARD */}
       <div className="dashboard-main-layout">
-        {/* LEFT COLUMN */}
         <div className="dashboard-left">
           <div className="action-section">
             <button
@@ -363,7 +417,7 @@ function Dashboard() {
             </button>
           </div>
 
-          {/* FILTER SECTION */}
+          {/* FILTERS */}
           {showFilters && (
             <div className="filter-section">
               <div className="filter-field">
@@ -395,15 +449,14 @@ function Dashboard() {
                   <option value="Pending">Pending</option>
                   <option value="Approved">Approved</option>
                   <option value="Published">Published</option>
-                  <option value="Correction Required">
-                    Correction Required
-                  </option>
+                  <option value="Correction Required">Correction Required</option>
                   <option value="Rejected">Rejected</option>
                 </select>
               </div>
 
               <div className="filter-field date-field">
                 <label>Date range</label>
+
                 <div className="date-range-box">
                   <div className="date-part">
                     <span>▣</span>
@@ -438,7 +491,7 @@ function Dashboard() {
             </div>
           )}
 
-          {/* REAL NEWS RESULTS */}
+          {/* NEWS RESULTS */}
           <div className="news-results-section">
             <div className="news-results-header">
               <div>
@@ -470,16 +523,17 @@ function Dashboard() {
                   </button>
                 </div>
               ) : filteredNews.length > 0 ? (
-                filteredNews.map((item) => (
+                filteredNews.map((item, index) => (
                   <div
                     className="news-card"
-                    key={`${item.isDraft ? "draft" : "news"}-${item.id}`}
+                    key={`${item.isDraft ? "draft" : "news"}-${item.id ?? index}`}
                   >
                     <div className="news-card-left">
                       <div className="news-title-row">
                         <h3>{item.title}</h3>
+
                         <span
-                          className={`status-badge ${item.status
+                          className={`status-badge ${String(item.status)
                             .toLowerCase()
                             .replace(/\s+/g, "-")}`}
                         >
@@ -499,14 +553,9 @@ function Dashboard() {
                     <button
                       type="button"
                       className="view-news-btn"
-                      onClick={() => {
-                        toast.info(`Opening your news list: ${item.title}`);
-                        navigate("/reporter/my-news", {
-                          state: { newsId: item.id, isDraft: item.isDraft },
-                        });
-                      }}
+                      onClick={() => handleViewNews(item)}
                     >
-                      View
+                      View News
                     </button>
                   </div>
                 ))
@@ -527,7 +576,6 @@ function Dashboard() {
 
         {/* RIGHT COLUMN */}
         <div className="dashboard-right">
-          {/* QUICK STATUS */}
           <div className="quick-status-section">
             <div className="quick-status-header">
               <h2>Quick Status</h2>
@@ -539,10 +587,13 @@ function Dashboard() {
                 <div className={`status-icon ${card.className}`}>
                   {card.icon}
                 </div>
+
                 <div>
                   <h3>{card.name}</h3>
                   <p>
-                    {loadingNews ? "..." : `${statusCounts[card.name]} News`}
+                    {loadingNews
+                      ? "..."
+                      : `${statusCounts[card.name]} News`}
                   </p>
                 </div>
               </div>
@@ -594,6 +645,7 @@ function Dashboard() {
                     key={item.id || item.notification_id || index}
                   >
                     <div className="notification-icon">✓</div>
+
                     <div className="notification-content">
                       <h3>{getNotificationTitle(item)}</h3>
                       <p>{getNotificationMessage(item)}</p>

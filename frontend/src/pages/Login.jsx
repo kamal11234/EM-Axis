@@ -144,9 +144,9 @@ function Login() {
           break;
 
         case "channel_head":
-          toast.success("Channel Head login successful!");
-          navigate("/channel-head-dashboard");
-          break;
+  toast.success("Channel Head login successful!");
+  navigate("/channel-head/dashboard");
+  break;
 
         default:
           sessionStorage.removeItem("emAxisUser");

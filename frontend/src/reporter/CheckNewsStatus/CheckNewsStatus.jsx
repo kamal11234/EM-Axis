@@ -1,12 +1,12 @@
 
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./CheckNewsStatus.css";
 
 const API_BASE = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/$/, "");
+).replace(/\/+$/, "");
 
 const rowsPerPage = 5;
 
@@ -52,7 +52,11 @@ const formatDate = (value) => {
 
 const getLoggedInUser = () => {
   try {
-    return JSON.parse(sessionStorage.getItem("emAxisUser")) || {};
+    const storedUser = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "null"
+    );
+
+    return storedUser?.user ?? storedUser ?? {};
   } catch {
     return {};
   }
@@ -62,7 +66,11 @@ const getNewsId = (news) =>
   news.id ?? news.news_id ?? news.newsId ?? "";
 
 const getNewsTitle = (news) =>
-  news.title ?? news.news_title ?? news.newsTitle ?? "Untitled News";
+  news.title ??
+  news.news_title ??
+  news.newsTitle ??
+  news.news_slug ??
+  "Untitled News";
 
 const mapNews = (news) => {
   const status = normalizeStatus(
@@ -72,26 +80,34 @@ const mapNews = (news) => {
   return {
     id: getNewsId(news),
     title: getNewsTitle(news),
+
     date: formatDate(
       news.created_at ??
         news.submitted_at ??
         news.submission_date ??
         news.createdAt
     ),
+
     editor:
       news.editor_name ??
       news.editorName ??
       news.editor?.full_name ??
       news.editor?.name ??
       "Not assigned",
+
     updated: formatDate(
       news.updated_at ??
         news.updatedAt ??
         news.status_updated_at ??
         news.published_at
     ),
+
     statusText: status,
-    status: `status-${status.toLowerCase().replace(/\s+/g, "-")}`,
+
+    status: `status-${status
+      .toLowerCase()
+      .replace(/\s+/g, "-")}`,
+
     correction:
       news.correction_message ??
       news.correction_reason ??
@@ -108,12 +124,14 @@ const mapNews = (news) => {
         : status === "Draft"
         ? "Not submitted for review"
         : "Waiting for editor review"),
+
     raw: news,
   };
 };
 
 const CheckNewsStatus = () => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [user] = useState(getLoggedInUser);
   const [newsRows, setNewsRows] = useState([]);
@@ -123,7 +141,8 @@ const CheckNewsStatus = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const reporterId = user.id ?? user.user_id ?? user.userId;
+  const reporterId =
+    user.id ?? user.user_id ?? user.userId;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,7 +155,6 @@ const CheckNewsStatus = () => {
         setNewsRows([]);
         setError(message);
         setLoading(false);
-        toast.error(message);
         return;
       }
 
@@ -144,16 +162,18 @@ const CheckNewsStatus = () => {
         setLoading(true);
         setError("");
 
+        const token = sessionStorage.getItem("token");
+
         const response = await fetch(
-          `${API_BASE}/api/news/reporter/${encodeURIComponent(reporterId)}`,
+          `${API_BASE}/api/news/reporter/${encodeURIComponent(
+            reporterId
+          )}`,
           {
             method: "GET",
             headers: {
               Accept: "application/json",
-              ...(sessionStorage.getItem("token")
-                ? {
-                    Authorization: `Bearer ${sessionStorage.getItem("token")}`,
-                  }
+              ...(token
+                ? { Authorization: `Bearer ${token}` }
                 : {}),
             },
             signal: controller.signal,
@@ -189,7 +209,6 @@ const CheckNewsStatus = () => {
 
         setNewsRows([]);
         setError(message);
-        toast.error(message);
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -205,12 +224,15 @@ const CheckNewsStatus = () => {
   const summary = useMemo(
     () => ({
       total: newsRows.length,
+
       published: newsRows.filter(
         (row) => row.statusText === "Published"
       ).length,
+
       inReview: newsRows.filter(
         (row) => row.statusText === "Pending"
       ).length,
+
       needsChanges: newsRows.filter(
         (row) =>
           row.statusText === "Rejected" ||
@@ -230,7 +252,8 @@ const CheckNewsStatus = () => {
         row.editor.toLowerCase().includes(query);
 
       const matchesStatus =
-        statusFilter === "All" || row.statusText === statusFilter;
+        statusFilter === "All" ||
+        row.statusText === statusFilter;
 
       return matchesSearch && matchesStatus;
     });
@@ -259,26 +282,28 @@ const CheckNewsStatus = () => {
     setCurrentPage(1);
   };
 
-  const handleView = (row) => {
-    const details = [
-      `News ID: ${row.id || "—"}`,
-      `News Title: ${row.title}`,
-      `Submission Date: ${row.date}`,
-      `Editor Name: ${row.editor}`,
-      `Last Updated: ${row.updated}`,
-      `News Status: ${row.statusText}`,
-      `Editor Feedback: ${row.correction}`,
-    ].join(" | ");
+  // OPEN SELECTED NEWS AND SAVE THE CURRENT ROUTE
+ const handleView = (row) => {
+  if (!row || row.id == null || row.id === "") {
+    toast.error("News ID not found. Unable to open this news.");
+    return;
+  }
 
-    toast.info(details, {
-      autoClose: 6000,
-      closeOnClick: false,
-    });
-  };
-
+  navigate("/reporter/my-news", {
+    state: {
+      newsId: row.id,
+      isDraft: row.statusText === "Draft",
+      newsDetails: row.raw,
+      previousPath: `${location.pathname}${location.search}`,
+    },
+  });
+};
+  // EDIT DRAFT NEWS
   const handleEdit = (row) => {
     if (row.statusText !== "Draft") {
-      toast.warning("Only draft news can be edited from this page.");
+      toast.warning(
+        "Only draft news can be edited from this page."
+      );
       return;
     }
 
@@ -286,6 +311,7 @@ const CheckNewsStatus = () => {
       state: {
         news: row.raw,
         editMode: true,
+        previousPath: `${location.pathname}${location.search}`,
       },
     });
   };
@@ -294,7 +320,6 @@ const CheckNewsStatus = () => {
     setSearch("");
     setStatusFilter("All");
     setCurrentPage(1);
-    toast.info("Search and status filters cleared.");
   };
 
   const handleRetry = () => {
@@ -326,7 +351,9 @@ const CheckNewsStatus = () => {
               placeholder="Search by News ID, Title, or Editor..."
               className="search-box"
               value={search}
-              onChange={(event) => handleSearch(event.target.value)}
+              onChange={(event) =>
+                handleSearch(event.target.value)
+              }
               aria-label="Search news"
             />
 
@@ -371,41 +398,49 @@ const CheckNewsStatus = () => {
       <div className="status-summary-grid">
         <div className="status-summary-card summary-total">
           <div className="summary-icon">▤</div>
+
           <div className="summary-details">
             <span className="summary-label">Total News</span>
             <h3>{loading ? "—" : summary.total}</h3>
             <p>All your submissions</p>
           </div>
+
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-published">
           <div className="summary-icon">✓</div>
+
           <div className="summary-details">
             <span className="summary-label">Published</span>
             <h3>{loading ? "—" : summary.published}</h3>
             <p>Successfully published</p>
           </div>
+
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-review">
           <div className="summary-icon">◷</div>
+
           <div className="summary-details">
             <span className="summary-label">In Review</span>
             <h3>{loading ? "—" : summary.inReview}</h3>
             <p>Waiting for editor review</p>
           </div>
+
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-changes">
           <div className="summary-icon">!</div>
+
           <div className="summary-details">
             <span className="summary-label">Needs Changes</span>
             <h3>{loading ? "—" : summary.needsChanges}</h3>
             <p>Requires your attention</p>
           </div>
+
           <span className="summary-arrow">›</span>
         </div>
       </div>
@@ -424,7 +459,9 @@ const CheckNewsStatus = () => {
             {loading
               ? "Loading..."
               : `${filteredRows.length} ${
-                  filteredRows.length === 1 ? "News Item" : "News Items"
+                  filteredRows.length === 1
+                    ? "News Item"
+                    : "News Items"
                 }`}
           </span>
         </div>
@@ -433,7 +470,11 @@ const CheckNewsStatus = () => {
           <div className="news-load-error" role="alert">
             <strong>Could not load news</strong>
             <p>{error}</p>
-            <button type="button" onClick={handleRetry}>
+
+            <button
+              type="button"
+              onClick={handleRetry}
+            >
               Try Again
             </button>
           </div>
@@ -457,13 +498,19 @@ const CheckNewsStatus = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="empty-table-message">
+                  <td
+                    colSpan="8"
+                    className="empty-table-message"
+                  >
                     Loading your news submissions...
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan="8" className="empty-table-message">
+                  <td
+                    colSpan="8"
+                    className="empty-table-message"
+                  >
                     News data is unavailable.
                   </td>
                 </tr>
@@ -478,20 +525,28 @@ const CheckNewsStatus = () => {
 
                     <td>
                       <div className="news-title-cell">
-                        <span className="news-title">{row.title}</span>
+                        <span className="news-title">
+                          {row.title}
+                        </span>
                       </div>
                     </td>
 
                     <td>
-                      <span className="date-text">{row.date}</span>
+                      <span className="date-text">
+                        {row.date}
+                      </span>
                     </td>
 
                     <td>
-                      <span className="editor-name">{row.editor}</span>
+                      <span className="editor-name">
+                        {row.editor}
+                      </span>
                     </td>
 
                     <td>
-                      <span className="date-text">{row.updated}</span>
+                      <span className="date-text">
+                        {row.updated}
+                      </span>
                     </td>
 
                     <td>
@@ -540,13 +595,18 @@ const CheckNewsStatus = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="8" className="empty-table-message">
+                  <td
+                    colSpan="8"
+                    className="empty-table-message"
+                  >
                     <div className="empty-state-icon">⌕</div>
+
                     <strong>
                       {newsRows.length === 0
                         ? "No news submissions yet"
                         : "No news found"}
                     </strong>
+
                     <p>
                       {newsRows.length === 0
                         ? "Your submitted news will appear here."
@@ -588,14 +648,18 @@ const CheckNewsStatus = () => {
               className="pagination-button"
               disabled={loading || safePage === 1}
               onClick={() =>
-                setCurrentPage((page) => Math.max(1, page - 1))
+                setCurrentPage((page) =>
+                  Math.max(1, page - 1)
+                )
               }
               aria-label="Previous page"
             >
               ‹
             </button>
 
-            <span className="pagination-current">{safePage}</span>
+            <span className="pagination-current">
+              {safePage}
+            </span>
 
             <button
               type="button"
