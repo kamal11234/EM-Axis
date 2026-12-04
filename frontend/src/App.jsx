@@ -44,6 +44,7 @@ import EditorSettings from "./editor/Settings/Settings.jsx";
 
 // Channel Head dashboard
 import HeadDashboard from "./channel-head/headdashboard/Headdashboard.jsx";
+import Payment from "./channel-head/payment/Payment";
 
 import "./theme.css";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -383,7 +384,10 @@ function App() {
   path="/channel-head/dashboard"
   element={<HeadDashboard />}
 />
-
+<Route
+  path="/channel-head/billing"
+  element={<Payment />}
+/>
           {/* ==================================
               UNKNOWN ROUTES
           ================================== */}
