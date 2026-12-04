@@ -32,6 +32,9 @@ import DashboardLayout from "./layout/DashboardLayout/DashboardLayout";
 // Editor layout
 import EditorLayout from "./layout/EditorLayout/EditorLayout";
 
+// Channel Head layout
+import HeadLayout from "./layout/HeadLayout/HeadLayout";
+
 // Editor pages
 import EditorDashboard from "./editor/dashboard/dashboard.jsx";
 import AllNews from "./editor/AllNews/AllNews.jsx";
@@ -45,7 +48,7 @@ import EditorSettings from "./editor/Settings/Settings.jsx";
 // Channel Head dashboard
 import HeadDashboard from "./channel-head/headdashboard/Headdashboard.jsx";
 import Payment from "./channel-head/payment/Payment";
-
+import ChannelHeadAllNews from "./channel-head/All news/AllNews.jsx";
 import "./theme.css";
 import { ThemeProvider } from "./context/ThemeContext";
 
@@ -161,13 +164,16 @@ function EditorRoute({ children }) {
 // CHANNEL HEAD ROUTE HELPER
 // ============================================
 
+// ============================================
+// CHANNEL HEAD ROUTE HELPER
+// ============================================
+
 function ChannelHeadRoute({ children }) {
   return (
     <RoleGuard allowedRole="channel_head">
-       <HeadLayout>
-             {children}
-       </HeadLayout>
-   
+      <HeadLayout>
+        {children}
+      </HeadLayout>
     </RoleGuard>
   );
 }
@@ -387,6 +393,14 @@ function App() {
 <Route
   path="/channel-head/billing"
   element={<Payment />}
+/>
+<Route
+  path="/channel-head/all-news"
+  element={
+    <ChannelHeadRoute>
+      <ChannelHeadAllNews />
+    </ChannelHeadRoute>
+  }
 />
           {/* ==================================
               UNKNOWN ROUTES
