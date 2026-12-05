@@ -11,10 +11,10 @@ function Headsidebar() {
     { name: "Reporters", icon: "🎤", path: "/channel-head/reporters" },
     { name: "Editors", icon: "👨‍💼", path: "/channel-head/editors" },
     { name: "All News", icon: "📰", path: "/channel-head/all-news" },
-    { name: "Published News", icon: "📢", path: "/channel-head/published-news" },
+  
     { name: "Reports & Analytics", icon: "📊", path: "/channel-head/reports-analytics" },
     { name: "Billing Management", icon: "💳", path: "/channel-head/billing" },
-    { name: "Payment History", icon: "💰", path: "/channel-head/payment-history" },
+    { name: "Payment History", icon: "💰", path: "/channel-head/payment" },
     { name: "Notifications", icon: "🔔", path: "/channel-head/notifications" },
     { name: "My Profile", icon: "👤", path: "/channel-head/profile" },
     { name: "Settings", icon: "⚙️", path: "/channel-head/settings" },

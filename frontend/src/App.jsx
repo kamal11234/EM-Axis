@@ -25,7 +25,6 @@ import CreateNews from "./reporter/CreateNews/CreateNews";
 import NewsWorkspace from "./reporter/NewsWorkspace/NewsWorkspace";
 import MyNews from "./reporter/mynews/Mynews";
 
-
 // Reporter layout
 import DashboardLayout from "./layout/DashboardLayout/DashboardLayout";
 
@@ -45,41 +44,36 @@ import EditorProfile from "./editor/Profile/EditorProfile.jsx";
 import NewsReview from "./editor/NewsReview/NewsReview.jsx";
 import EditorSettings from "./editor/Settings/Settings.jsx";
 
-// Channel Head dashboard
+// Channel Head pages
 import HeadDashboard from "./channel-head/headdashboard/Headdashboard.jsx";
-import Payment from "./channel-head/payment/Payment";
+import Payment from "./channel-head/payment/Payment.jsx";
 import ChannelHeadAllNews from "./channel-head/All news/AllNews.jsx";
+import Reporters from "./channel-head/reporters/Reporters";
+import Editors from "./channel-head/editors/Editors";
+import HeadNotification from "./channel-head/HeadNotification/HeadNotification.jsx";
+import HeadProfile from "./channel-head/head profile/HeadProfile.jsx";
+import HeadSetting from "./channel-head/HeadSettings/HeadSetting.jsx";
+import Billing from "./channel-head/billing/Billing.jsx";
+import ReportsAnalytics from "./channel-head/reports analytics/ReportsAnalytics.jsx";
+
+
 import "./theme.css";
 import { ThemeProvider } from "./context/ThemeContext";
 
-// ============================================
 // NORMALIZE USER ROLE
-// ============================================
-
 function normalizeRole(role) {
   const value = String(role || "")
     .toLowerCase()
     .replace(/[\s_-]/g, "");
 
-  if (value === "reporter") {
-    return "reporter";
-  }
-
-  if (value === "editor") {
-    return "editor";
-  }
-
-  if (value === "channelhead") {
-    return "channel_head";
-  }
+  if (value === "reporter") return "reporter";
+  if (value === "editor") return "editor";
+  if (value === "channelhead") return "channel_head";
 
   return "";
 }
 
-// ============================================
 // GET ROLE DASHBOARD
-// ============================================
-
 function getRoleHome(role) {
   switch (role) {
     case "reporter":
@@ -89,17 +83,14 @@ function getRoleHome(role) {
       return "/editor-dashboard";
 
     case "channel_head":
-      return "/channel-head-dashboard";
+      return "/channel-head/dashboard";
 
     default:
       return "/";
   }
 }
 
-// ============================================
 // ROLE PROTECTION
-// ============================================
-
 function RoleGuard({ allowedRole, children }) {
   let user = null;
 
@@ -115,16 +106,14 @@ function RoleGuard({ allowedRole, children }) {
 
   const role = normalizeRole(
     user?.role ??
-      user?.user?.role ??
-      user?.data?.role
+    user?.user?.role ??
+    user?.data?.role
   );
 
-  // Not logged in
   if (!user || !role) {
     return <Navigate to="/" replace />;
   }
 
-  // Wrong role
   if (role !== allowedRole) {
     return <Navigate to={getRoleHome(role)} replace />;
   }
@@ -132,10 +121,7 @@ function RoleGuard({ allowedRole, children }) {
   return children;
 }
 
-// ============================================
 // REPORTER ROUTE HELPER
-// ============================================
-
 function ReporterRoute({ children }) {
   return (
     <RoleGuard allowedRole="reporter">
@@ -146,10 +132,7 @@ function ReporterRoute({ children }) {
   );
 }
 
-// ============================================
 // EDITOR ROUTE HELPER
-// ============================================
-
 function EditorRoute({ children }) {
   return (
     <RoleGuard allowedRole="editor">
@@ -160,14 +143,7 @@ function EditorRoute({ children }) {
   );
 }
 
-// ============================================
 // CHANNEL HEAD ROUTE HELPER
-// ============================================
-
-// ============================================
-// CHANNEL HEAD ROUTE HELPER
-// ============================================
-
 function ChannelHeadRoute({ children }) {
   return (
     <RoleGuard allowedRole="channel_head">
@@ -178,15 +154,11 @@ function ChannelHeadRoute({ children }) {
   );
 }
 
-// ============================================
 // MAIN APP
-// ============================================
-
 function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
-        {/* ToastContainer must be outside Routes */}
         <ToastContainer
           position="top-right"
           autoClose={3000}
@@ -196,24 +168,11 @@ function App() {
         />
 
         <Routes>
-          {/* ==================================
-              PUBLIC ROUTES
-          ================================== */}
+          {/* PUBLIC ROUTES */}
+          <Route path="/" element={<Login />} />
+          <Route path="/register" element={<Register />} />
 
-          <Route
-            path="/"
-            element={<Login />}
-          />
-
-          <Route
-            path="/register"
-            element={<Register />}
-          />
-
-          {/* ==================================
-              REPORTER MODULE
-          ================================== */}
-
+          {/* REPORTER MODULE */}
           <Route
             path="/dashboard"
             element={
@@ -223,16 +182,14 @@ function App() {
             }
           />
 
-
-         
-<Route
-  path="/reporter/my-news"
-  element={
-    <ReporterRoute>
-      <MyNews />
-    </ReporterRoute>
-  }
-/>
+          <Route
+            path="/reporter/my-news"
+            element={
+              <ReporterRoute>
+                <MyNews />
+              </ReporterRoute>
+            }
+          />
 
           <Route
             path="/reporter/create-news"
@@ -306,10 +263,7 @@ function App() {
             }
           />
 
-          {/* ==================================
-              EDITOR MODULE
-          ================================== */}
-
+          {/* EDITOR MODULE */}
           <Route
             path="/editor-dashboard"
             element={
@@ -382,30 +336,104 @@ function App() {
             }
           />
 
-          {/* ==================================
-              CHANNEL HEAD MODULE
-          ================================== */}
+          {/* CHANNEL HEAD MODULE */}
+
+          <Route
+            path="/channel-head/dashboard"
+            element={
+              <ChannelHeadRoute>
+                <HeadDashboard />
+              </ChannelHeadRoute>
+            }
+          />
+
+          <Route
+            path="/channel-head/all-news"
+            element={
+              <ChannelHeadRoute>
+                <ChannelHeadAllNews />
+              </ChannelHeadRoute>
+            }
+          />
+
+          <Route
+            path="/channel-head/billing"
+            element={
+              <ChannelHeadRoute>
+                <Billing />
+              </ChannelHeadRoute>
+            }
+          />
+
 
          <Route
-  path="/channel-head/dashboard"
-  element={<HeadDashboard />}
-/>
-<Route
-  path="/channel-head/billing"
-  element={<Payment />}
-/>
-<Route
-  path="/channel-head/all-news"
-  element={
-    <ChannelHeadRoute>
-      <ChannelHeadAllNews />
-    </ChannelHeadRoute>
-  }
-/>
-          {/* ==================================
-              UNKNOWN ROUTES
-          ================================== */}
+        path="/channel-head/reporters"
+        element={
+          <ChannelHeadRoute>
+            <Reporters />
+          </ChannelHeadRoute>
+        }
+      />
 
+
+        <Route
+            path="/channel-head/editors"
+            element={
+              <ChannelHeadRoute>
+                <Editors />
+              </ChannelHeadRoute>
+            }
+          />
+
+
+          <Route
+              path="/channel-head/notifications"
+              element={
+                <ChannelHeadRoute>
+                  <HeadNotification />
+                </ChannelHeadRoute>
+              }
+              />
+
+              <Route
+                path="/channel-head/profile"
+                element={
+                  <ChannelHeadRoute>
+                    <HeadProfile />
+                  </ChannelHeadRoute>
+                }
+              />
+
+              <Route
+          path="/channel-head/settings"
+          element={
+            <ChannelHeadRoute>
+              <HeadSetting />
+            </ChannelHeadRoute>
+          }
+        />
+
+        <Route
+          path="/channel-head/payment"
+          element={
+            <ChannelHeadRoute>
+              <Payment/>
+            </ChannelHeadRoute>
+          }
+        />
+
+        <Route
+          path="/channel-head/reports-analytics"
+          element={
+            <ChannelHeadRoute>
+              <ReportsAnalytics />
+            </ChannelHeadRoute>
+          }
+        />
+
+
+
+          {/* UNKNOWN ROUTES */}
           <Route
             path="*"
             element={<Navigate to="/" replace />}

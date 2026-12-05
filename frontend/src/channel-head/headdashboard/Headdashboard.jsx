@@ -1,6 +1,5 @@
 
 import React, { useState } from "react";
-import HeadLayout from "../../layout/HeadLayout/HeadLayout";
 import "./Headdashboard.css";
 
 function Headdashboard() {
@@ -79,12 +78,17 @@ function Headdashboard() {
 
   const chart = activity[period];
 
+  const getX = (index, length) =>
+    42 + (index * 740) / (length - 1);
+
+  const getY = (value) => 165 - value * 1.5;
+
   const getPoints = (values) =>
-    values.map((value, index) => {
-      const x = 42 + (index * 740) / (values.length - 1);
-      const y = 165 - value * 1.5;
-      return `${x},${y}`;
-    }).join(" ");
+    values
+      .map((value, index) =>
+        `${getX(index, values.length)},${getY(value)}`
+      )
+      .join(" ");
 
   const lines = [
     { values: chart.submitted, color: "#2876e5" },
@@ -92,8 +96,15 @@ function Headdashboard() {
     { values: chart.published, color: "#873bc5" }
   ];
 
+  const statusData = [
+    ["Pending Review", "32", "21.1%", "pending"],
+    ["Approved", "54", "35.5%", "approved"],
+    ["Rejected", "18", "11.8%", "rejected"],
+    ["Published", "48", "31.6%", "published"]
+  ];
+
   return (
-    <HeadLayout>
+    
       <div className="ch-dashboard">
 
         {/* Welcome Banner */}
@@ -102,7 +113,8 @@ function Headdashboard() {
             <h1>Welcome back, Channel Head!</h1>
             <p>Overview of your news management system.</p>
             <div className="welcome-date">
-              <span>▦</span> Mon, 27 Oct 2026
+              <span>▦</span>
+              Mon, 27 Oct 2026
             </div>
           </div>
           <div className="welcome-overlay"></div>
@@ -110,8 +122,8 @@ function Headdashboard() {
 
         {/* Statistics Cards */}
         <section className="ch-stats-grid">
-          {stats.map((item, index) => (
-            <div className="ch-stat-card" key={index}>
+          {stats.map((item) => (
+            <div className="ch-stat-card" key={item.title}>
               <div className={`stat-icon ${item.color}`}>
                 {item.icon}
               </div>
@@ -121,7 +133,13 @@ function Headdashboard() {
                 <h2>{item.value}</h2>
               </div>
 
-              <button className="stat-arrow">›</button>
+              <button
+                type="button"
+                className="stat-arrow"
+                aria-label={`View ${item.title}`}
+              >
+                ›
+              </button>
             </div>
           ))}
         </section>
@@ -132,10 +150,14 @@ function Headdashboard() {
           {/* News Activity */}
           <div className="ch-panel activity-panel">
             <div className="ch-panel-heading">
-              <h3><span>▥</span> News Activity</h3>
+              <h3>
+                <span className="heading-icon">▥</span>
+                News Activity
+              </h3>
 
               <div className="period-switch">
                 <button
+                  type="button"
                   className={period === "Weekly" ? "active" : ""}
                   onClick={() => setPeriod("Weekly")}
                 >
@@ -143,6 +165,7 @@ function Headdashboard() {
                 </button>
 
                 <button
+                  type="button"
                   className={period === "Monthly" ? "active" : ""}
                   onClick={() => setPeriod("Monthly")}
                 >
@@ -152,44 +175,67 @@ function Headdashboard() {
             </div>
 
             <div className="chart-legend">
-              <span><i className="legend-blue"></i> Submitted News</span>
-              <span><i className="legend-green"></i> Approved News</span>
-              <span><i className="legend-purple"></i> Published News</span>
+              <span>
+                <i className="legend-blue"></i>
+                Submitted News
+              </span>
+              <span>
+                <i className="legend-green"></i>
+                Approved News
+              </span>
+              <span>
+                <i className="legend-purple"></i>
+                Published News
+              </span>
             </div>
 
             <div className="line-chart">
-              <svg viewBox="0 0 810 205" preserveAspectRatio="none">
-
-                {[15, 65, 115, 165].map((y, i) => (
-                  <g key={i}>
+              <svg
+                viewBox="0 0 810 205"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={`${period} news activity chart`}
+              >
+                {[15, 52.5, 90, 127.5, 165].map((y, i) => (
+                  <g key={y}>
                     <line
-                      x1="42" y1={y} x2="782" y2={y}
+                      x1="42"
+                      y1={y}
+                      x2="782"
+                      y2={y}
                       stroke="#e5eaf2"
+                      strokeWidth="1"
                     />
                     <text
-                      x="25" y={y + 4}
+                      x="25"
+                      y={y + 4}
                       textAnchor="end"
-                      fill="#536078"
+                      fill="#718096"
                       fontSize="12"
                     >
-                      {[100, 75, 50, 25][i]}
+                      {[100, 75, 50, 25, 0][i]}
                     </text>
                   </g>
                 ))}
 
-                {chart.labels.map((label, i) => {
-                  const x = 42 + (i * 740) / (chart.labels.length - 1);
+                {chart.labels.map((label, index) => {
+                  const x = getX(index, chart.labels.length);
 
                   return (
                     <g key={label}>
                       <line
-                        x1={x} y1="15" x2={x} y2="165"
+                        x1={x}
+                        y1="15"
+                        x2={x}
+                        y2="165"
                         stroke="#edf0f5"
+                        strokeWidth="1"
                       />
                       <text
-                        x={x} y="190"
+                        x={x}
+                        y="190"
                         textAnchor="middle"
-                        fill="#26344c"
+                        fill="#34445c"
                         fontSize="12"
                       >
                         {label}
@@ -209,20 +255,15 @@ function Headdashboard() {
                       strokeLinejoin="round"
                     />
 
-                    {line.values.map((value, i) => {
-                      const x = 42 + (i * 740) / (line.values.length - 1);
-                      const y = 165 - value * 1.5;
-
-                      return (
-                        <circle
-                          key={i}
-                          cx={x}
-                          cy={y}
-                          r="4"
-                          fill={line.color}
-                        />
-                      );
-                    })}
+                    {line.values.map((value, i) => (
+                      <circle
+                        key={i}
+                        cx={getX(i, line.values.length)}
+                        cy={getY(value)}
+                        r="4"
+                        fill={line.color}
+                      />
+                    ))}
                   </g>
                 ))}
               </svg>
@@ -231,7 +272,10 @@ function Headdashboard() {
 
           {/* News Status Overview */}
           <div className="ch-panel status-panel">
-            <h3><span>◕</span> News Status Overview</h3>
+            <h3>
+              <span className="heading-icon">◕</span>
+              News Status Overview
+            </h3>
 
             <div className="status-content">
               <div className="donut-wrapper">
@@ -244,12 +288,7 @@ function Headdashboard() {
               </div>
 
               <div className="status-legend">
-                {[
-                  ["Pending Review", "32", "21.1%", "pending"],
-                  ["Approved", "54", "35.5%", "approved"],
-                  ["Rejected", "18", "11.8%", "rejected"],
-                  ["Published", "48", "31.6%", "published"]
-                ].map(([label, count, percentage, color]) => (
+                {statusData.map(([label, count, percentage, color]) => (
                   <div className="status-row" key={label}>
                     <i className={`status-dot ${color}`}></i>
                     <span>{label}</span>
@@ -260,7 +299,6 @@ function Headdashboard() {
               </div>
             </div>
           </div>
-
         </section>
 
         {/* Bottom Section */}
@@ -269,9 +307,13 @@ function Headdashboard() {
           {/* Recent News Activity */}
           <div className="ch-panel recent-news-panel">
             <div className="ch-panel-heading">
-              <h3><span>▤</span> Recent News Activity</h3>
-              <button className="view-all-btn">
-                View All News →
+              <h3>
+                <span className="heading-icon">▤</span>
+                Recent News Activity
+              </h3>
+
+              <button type="button" className="view-all-btn">
+                View All News <span>→</span>
               </button>
             </div>
 
@@ -290,8 +332,8 @@ function Headdashboard() {
                 </thead>
 
                 <tbody>
-                  {news.map((item, index) => (
-                    <tr key={index}>
+                  {news.map((item) => (
+                    <tr key={item.title}>
                       <td>{item.title}</td>
                       <td>{item.reporter}</td>
                       <td>{item.category}</td>
@@ -304,7 +346,7 @@ function Headdashboard() {
                         </span>
                       </td>
                       <td>
-                        <button className="view-btn">
+                        <button type="button" className="view-btn">
                           ◉ View
                         </button>
                       </td>
@@ -317,7 +359,10 @@ function Headdashboard() {
 
           {/* Top Performing Reporters */}
           <div className="ch-panel top-reporters-panel">
-            <h3><span>🏆</span> Top Performing Reporters</h3>
+            <h3>
+              <span className="heading-icon trophy-icon">🏆</span>
+              Top Performing Reporters
+            </h3>
 
             <div className="reporter-table-heading">
               <span></span>
@@ -332,21 +377,26 @@ function Headdashboard() {
                     {reporter.avatar}
                   </div>
 
-                  <div>
+                  <div className="reporter-details">
                     <strong>{reporter.name}</strong>
                     <span>Reporter</span>
                   </div>
                 </div>
 
-                <strong>{reporter.submitted}</strong>
-                <strong>{reporter.published}</strong>
+                <strong className="reporter-number">
+                  {reporter.submitted}
+                </strong>
+
+                <strong className="reporter-number">
+                  {reporter.published}
+                </strong>
               </div>
             ))}
           </div>
-
         </section>
+
       </div>
-    </HeadLayout>
+  
   );
 }
 

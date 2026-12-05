@@ -1,0 +1,15 @@
+.head-reports-analytics-page {
+  width: 100%;
+  min-height: calc(100vh - 76px);
+  padding: 25px;
+  box-sizing: border-box;
+  background: #edf3ff;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.head-reports-analytics-page h1 {
+  margin: 0;
+  color: #10275e;
+  font-size: 28px;
+  font-weight: 700;
+}
