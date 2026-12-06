@@ -960,3 +960,65 @@
     font-size: 12px;
   }
 }
+/* TREND CHART FIX */
+.ra-trend-svg {
+  width: 100%;
+  height: 155px;
+  display: block;
+  overflow: visible;
+}
+
+.ra-day-label {
+  font-size: 10px;
+}
+
+/* MONTHLY CHART FIX */
+.ra-monthly-chart {
+  width: 100%;
+  min-height: 150px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 12px 8px 0;
+  overflow-x: auto;
+}
+
+.ra-month-column {
+  flex: 1;
+  min-width: 35px;
+  height: 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ra-month-bar-area {
+  width: 70%;
+  height: 85px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid #dce6f5;
+}
+
+.ra-month-bar {
+  width: 100%;
+  max-width: 35px;
+  min-height: 0;
+  background: #2878df;
+  border-radius: 4px 4px 0 0;
+  transition: height 0.3s ease;
+}
+
+.ra-month-column .ra-bar-value {
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.ra-month-column .ra-category-label {
+  margin-top: 7px;
+  white-space: nowrap;
+  font-size: 10px;
+}

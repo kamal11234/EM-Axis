@@ -246,10 +246,6 @@ No real payment has been processed.
             <div className="ph-title-icon">₹</div>
 
             <div>
-              <div className="ph-eyebrow">
-                FINANCE MANAGEMENT
-              </div>
-
               <h1>Payment History</h1>
 
               <p>

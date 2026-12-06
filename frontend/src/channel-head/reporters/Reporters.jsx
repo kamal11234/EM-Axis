@@ -1,11 +1,11 @@
 
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
 import "./Reporters.css";
 
-function Reporters() {
-  const navigate = useNavigate();
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
 
+function Reporters() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
   const [dateJoined, setDateJoined] = useState("");
@@ -15,99 +15,127 @@ function Reporters() {
   const [activeMenu, setActiveMenu] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
-  const [reporters, setReporters] = useState([
-    {
-      id: "RPT-001",
-      name: "Tanavi Vanjare",
-      email: "tanavi.vanjare@ybit.in",
-      phone: "+91 98765 43210",
-      total: 32,
-      published: 28,
-      status: "Active",
-      joined: "2025-01-15",
-      avatar: "👩🏻"
-    },
-    {
-      id: "RPT-002",
-      name: "Rutuja More",
-      email: "rutuja.more@ybit.in",
-      phone: "+91 87654 32109",
-      total: 28,
-      published: 24,
-      status: "Active",
-      joined: "2025-01-20",
-      avatar: "👩🏻"
-    },
-    {
-      id: "RPT-003",
-      name: "Snehal Pawar",
-      email: "snehal.pawar@ybit.in",
-      phone: "+91 91234 56789",
-      total: 25,
-      published: 20,
-      status: "Active",
-      joined: "2025-01-25",
-      avatar: "👩🏻"
-    },
-    {
-      id: "RPT-004",
-      name: "Vaishnavi Desai",
-      email: "vaishnavi.desai@ybit.in",
-      phone: "+91 99887 76655",
-      total: 20,
-      published: 16,
-      status: "Inactive",
-      joined: "2024-12-30",
-      avatar: "👩🏻"
-    },
-    {
-      id: "RPT-005",
-      name: "Karan Naik",
-      email: "karan.naik@ybit.in",
-      phone: "+91 90011 22334",
-      total: 18,
-      published: 15,
-      status: "Active",
-      joined: "2024-12-10",
-      avatar: "👨🏻"
-    },
-    {
-      id: "RPT-006",
-      name: "Neha Patil",
-      email: "neha.patil@ybit.in",
-      phone: "+91 98765 12345",
-      total: 48,
-      published: 32,
-      status: "Active",
-      joined: "2025-02-05",
-      avatar: "👩🏻"
-    },
-    {
-      id: "RPT-007",
-      name: "Pooja Sawant",
-      email: "pooja.sawant@ybit.in",
-      phone: "+91 98765 54321",
-      total: 15,
-      published: 10,
-      status: "Inactive",
-      joined: "2025-02-12",
-      avatar: "👩🏻"
-    }
-  ]);
+  const [reporters, setReporters] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
-  const [newReporter, setNewReporter] = useState({
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [selectedReporter, setSelectedReporter] = useState(null);
+
+  const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+
+  const emptyReporter = {
     name: "",
     email: "",
     phone: "",
-    joined: ""
-  });
+    password: "",
+    joined: "",
+  };
 
+  const [newReporter, setNewReporter] = useState(emptyReporter);
+
+  // =====================================
+  // PASSWORD VALIDATION RULES
+  // =====================================
+  const passwordRules = [
+    {
+      label: "Minimum 8 characters",
+      test: newReporter.password.length >= 8,
+    },
+    {
+      label: "At least one uppercase letter (A-Z)",
+      test: /[A-Z]/.test(newReporter.password),
+    },
+    {
+      label: "At least one lowercase letter (a-z)",
+      test: /[a-z]/.test(newReporter.password),
+    },
+    {
+      label: "At least one number (0-9)",
+      test: /[0-9]/.test(newReporter.password),
+    },
+    {
+      label: "At least one special character (@#$%&!*)",
+      test: /[^A-Za-z0-9]/.test(newReporter.password),
+    },
+  ];
+
+  const isPasswordValid = passwordRules.every((rule) => rule.test);
+
+  // =====================================
+  // FETCH REPORTERS FROM DATABASE
+  // =====================================
+  const fetchReporters = async () => {
+    try {
+      setError("");
+
+      const response = await fetch(`${API_BASE_URL}/api/reporters`);
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to fetch reporters.");
+      }
+
+      const formattedReporters = (data.reporters || []).map((item) => ({
+        id: item.id,
+        reporterCode:
+          item.reporterCode || `REP-${String(item.id).padStart(3, "0")}`,
+        name: item.name || "",
+        email: item.email || "",
+        phone: item.mobile || "",
+        total: Number(item.total) || 0,
+        pending: Number(item.pending) || 0,
+        approved: Number(item.approved) || 0,
+        rejected: Number(item.rejected) || 0,
+        published: Number(item.published) || 0,
+        status:
+          String(item.status || "Active").toLowerCase() === "inactive"
+            ? "Inactive"
+            : "Active",
+        joined: item.joining_date
+          ? String(item.joining_date).slice(0, 10)
+          : "",
+      }));
+
+      setReporters(formattedReporters);
+    } catch (err) {
+      setError(err.message || "Unable to load reporters.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchReporters();
+  }, []);
+
+  // =====================================
+  // AUTO HIDE SUCCESS POPUP
+  // =====================================
+  useEffect(() => {
+    if (!successMessage) return;
+
+    const timer = setTimeout(() => {
+      setSuccessMessage("");
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [successMessage]);
+
+  // =====================================
+  // FILTER AND SORT REPORTERS
+  // =====================================
   const filteredReporters = useMemo(() => {
     let result = reporters.filter((reporter) => {
+      const searchText = search.toLowerCase();
+
       const searchMatch =
-        reporter.name.toLowerCase().includes(search.toLowerCase()) ||
-        reporter.email.toLowerCase().includes(search.toLowerCase()) ||
-        reporter.id.toLowerCase().includes(search.toLowerCase());
+        reporter.name.toLowerCase().includes(searchText) ||
+        reporter.email.toLowerCase().includes(searchText) ||
+        reporter.reporterCode.toLowerCase().includes(searchText);
 
       const statusMatch =
         status === "All" || reporter.status === status;
@@ -120,30 +148,42 @@ function Reporters() {
 
     result.sort((a, b) => {
       if (sortBy === "Newest First") {
-        return new Date(b.joined) - new Date(a.joined);
+        return new Date(b.joined || 0) - new Date(a.joined || 0);
       }
+
       if (sortBy === "Oldest First") {
-        return new Date(a.joined) - new Date(b.joined);
+        return new Date(a.joined || 0) - new Date(b.joined || 0);
       }
+
       if (sortBy === "Name A-Z") {
         return a.name.localeCompare(b.name);
       }
-      return a.name.localeCompare(b.name);
+
+      return 0;
     });
 
     return result;
   }, [reporters, search, status, dateJoined, sortBy]);
 
+  // =====================================
+  // PAGINATION
+  // =====================================
   const totalPages = Math.max(
     1,
     Math.ceil(filteredReporters.length / rowsPerPage)
   );
 
   const startIndex = (currentPage - 1) * rowsPerPage;
+
   const visibleReporters = filteredReporters.slice(
     startIndex,
     startIndex + rowsPerPage
   );
+
+  // =====================================
+  // DATABASE STATISTICS
+  // =====================================
+  const totalReporters = reporters.length;
 
   const activeCount = reporters.filter(
     (reporter) => reporter.status === "Active"
@@ -153,6 +193,14 @@ function Reporters() {
     (reporter) => reporter.status === "Inactive"
   ).length;
 
+  const totalNewsSubmitted = reporters.reduce(
+    (sum, reporter) => sum + reporter.total,
+    0
+  );
+
+  // =====================================
+  // RESET FILTERS
+  // =====================================
   const resetFilters = () => {
     setSearch("");
     setStatus("All");
@@ -161,56 +209,186 @@ function Reporters() {
     setCurrentPage(1);
   };
 
-  const addReporter = (e) => {
+  // =====================================
+  // ADD NEW REPORTER
+  // =====================================
+  const addReporter = async (e) => {
     e.preventDefault();
 
-    const nextNumber = reporters.length + 1;
+    if (!isPasswordValid) {
+      setError("Please fulfill all password requirements.");
+      return;
+    }
 
-    const reporter = {
-      id: `RPT-${String(nextNumber).padStart(3, "0")}`,
-      name: newReporter.name,
-      email: newReporter.email,
-      phone: newReporter.phone,
-      total: 0,
-      published: 0,
-      status: "Active",
-      joined: newReporter.joined || new Date().toISOString().slice(0, 10),
-      avatar: "👤"
-    };
+    if (!/^\d{10}$/.test(newReporter.phone.trim())) {
+      setError("Please enter a valid 10-digit contact number.");
+      return;
+    }
 
-    setReporters((prev) => [...prev, reporter]);
-    setNewReporter({ name: "", email: "", phone: "", joined: "" });
-    setShowModal(false);
-    setCurrentPage(1);
+    try {
+      setSaving(true);
+      setError("");
+      setSuccessMessage("");
+
+      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          full_name: newReporter.name.trim(),
+          email: newReporter.email.trim(),
+          mobile: newReporter.phone.trim(),
+          password: newReporter.password,
+          role: "reporter",
+          joining_date:
+            newReporter.joined || new Date().toISOString().slice(0, 10),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to add reporter.");
+      }
+
+      setNewReporter(emptyReporter);
+      setShowModal(false);
+      setCurrentPage(1);
+
+      await fetchReporters();
+
+      setSuccessMessage("Reporter added successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to add reporter.");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  // =====================================
+  // ACTIVATE / DEACTIVATE REPORTER
+  // =====================================
+  const toggleReporterStatus = async (reporter) => {
+    const nextStatus =
+      reporter.status === "Active" ? "Inactive" : "Active";
+
+    try {
+      setUpdatingId(reporter.id);
+      setError("");
+      setSuccessMessage("");
+      setActiveMenu(null);
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/reporters/${reporter.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            status: nextStatus,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to update reporter status.");
+      }
+
+      await fetchReporters();
+
+      setSuccessMessage(
+        `Reporter ${nextStatus.toLowerCase()} successfully.`
+      );
+    } catch (err) {
+      setError(err.message || "Unable to update reporter status.");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  // =====================================
+  // DELETE REPORTER
+  // =====================================
+  const deleteReporter = async (reporter) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete reporter "${reporter.name}" (${reporter.reporterCode})?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDeletingId(reporter.id);
+      setActiveMenu(null);
+      setError("");
+      setSuccessMessage("");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/reporters/${reporter.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to delete reporter.");
+      }
+
+      setCurrentPage(1);
+      await fetchReporters();
+
+      setSuccessMessage("Reporter deleted successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to delete reporter.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // =====================================
+  // VIEW REPORTER PROFILE
+  // =====================================
+  const viewReporterProfile = (reporter) => {
+    setSelectedReporter(reporter);
+    setActiveMenu(null);
+    setShowProfileModal(true);
+  };
+
+  // =====================================
+  // FORMAT DATE
+  // =====================================
   const formatDate = (date) => {
-    return new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", {
+    if (!date) return "—";
+
+    const parsedDate = new Date(`${date}T00:00:00`);
+
+    if (Number.isNaN(parsedDate.getTime())) return "—";
+
+    return parsedDate.toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
-      year: "numeric"
+      year: "numeric",
     });
   };
 
-  const toggleReporterStatus = (id) => {
-    setReporters((prev) =>
-      prev.map((reporter) =>
-        reporter.id === id
-          ? {
-              ...reporter,
-              status: reporter.status === "Active" ? "Inactive" : "Active"
-            }
-          : reporter
-      )
-    );
-    setActiveMenu(null);
+  // =====================================
+  // OPEN ADD REPORTER MODAL
+  // =====================================
+  const openAddReporterModal = () => {
+    setNewReporter(emptyReporter);
+    setError("");
+    setSuccessMessage("");
+    setShowModal(true);
   };
 
   return (
     <div className="ch-reporters">
-
-      {/* Page Header */}
-      
+      {/* PAGE HEADER */}
       <div className="reporters-page-heading">
         <div>
           <h1>Reporters Management</h1>
@@ -219,19 +397,46 @@ function Reporters() {
 
         <button
           className="add-reporter-btn"
-          onClick={() => setShowModal(true)}
+          onClick={openAddReporterModal}
         >
           <span>＋</span> Add New Reporter
         </button>
       </div>
 
-      {/* Statistics */}
+      {/* ERROR MESSAGE */}
+      {error && (
+        <div className="reporter-message reporter-error">
+          {error}
+        </div>
+      )}
+
+      {/* SUCCESS POPUP */}
+      {successMessage && (
+        <div className="reporter-success-popup" role="status">
+          <div className="success-popup-icon">✓</div>
+
+          <div className="success-popup-content">
+            <strong>Success!</strong>
+            <p>{successMessage}</p>
+          </div>
+
+          <button
+            type="button"
+            className="success-popup-close"
+            onClick={() => setSuccessMessage("")}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* STATISTICS */}
       <section className="reporters-stats">
         <div className="reporter-stat-card">
           <div className="reporter-stat-icon blue-icon">👥</div>
           <div>
             <p>Total Reporters</p>
-            <h2>{reporters.length + 17}</h2>
+            <h2>{loading ? "..." : totalReporters}</h2>
           </div>
         </div>
 
@@ -239,7 +444,7 @@ function Reporters() {
           <div className="reporter-stat-icon green-icon">✓</div>
           <div>
             <p>Active Reporters</p>
-            <h2>{activeCount + 15}</h2>
+            <h2>{loading ? "..." : activeCount}</h2>
           </div>
         </div>
 
@@ -247,7 +452,7 @@ function Reporters() {
           <div className="reporter-stat-icon red-icon">×</div>
           <div>
             <p>Inactive Reporters</p>
-            <h2>{inactiveCount + 2}</h2>
+            <h2>{loading ? "..." : inactiveCount}</h2>
           </div>
         </div>
 
@@ -255,12 +460,12 @@ function Reporters() {
           <div className="reporter-stat-icon purple-icon">▤</div>
           <div>
             <p>Total News Submitted</p>
-            <h2>152</h2>
+            <h2>{loading ? "..." : totalNewsSubmitted}</h2>
           </div>
         </div>
       </section>
 
-      {/* Filters */}
+      {/* FILTER PANEL */}
       <section className="reporters-filter-panel">
         <div className="reporter-search-box">
           <span>⌕</span>
@@ -277,6 +482,7 @@ function Reporters() {
 
         <div className="reporter-status-filter">
           <strong>Status:</strong>
+
           <div className="status-filter-buttons">
             {["All", "Active", "Inactive"].map((item) => (
               <button
@@ -295,6 +501,7 @@ function Reporters() {
 
         <div className="reporter-date-filter">
           <label>Date Joined:</label>
+
           <div className="date-input-wrap">
             <span>▦</span>
             <input
@@ -310,6 +517,7 @@ function Reporters() {
 
         <div className="reporter-sort-filter">
           <label>Sort By:</label>
+
           <select
             value={sortBy}
             onChange={(e) => {
@@ -328,7 +536,7 @@ function Reporters() {
         </button>
       </section>
 
-      {/* Reporters Table */}
+      {/* REPORTERS TABLE */}
       <section className="reporters-table-panel">
         <div className="reporters-table-scroll">
           <table className="reporters-table">
@@ -348,58 +556,112 @@ function Reporters() {
             </thead>
 
             <tbody>
-              {visibleReporters.map((reporter) => (
-                <tr key={reporter.id}>
-                  <td>
-                    <div className="reporter-avatar">
-                      {reporter.avatar}
-                    </div>
-                  </td>
-                  <td className="reporter-name">{reporter.name}</td>
-                  <td>{reporter.id}</td>
-                  <td>{reporter.email}</td>
-                  <td>{reporter.phone}</td>
-                  <td>{reporter.total}</td>
-                  <td>{reporter.published}</td>
-                  <td>
-                    <span
-                      className={`reporter-status-badge ${
-                        reporter.status === "Active" ? "active" : "inactive"
-                      }`}
-                    >
-                      <i></i>
-                      {reporter.status}
-                    </span>
-                  </td>
-                  <td>{formatDate(reporter.joined)}</td>
-                  <td className="reporter-action-cell">
-                    <button
-                      className="reporter-action-btn"
-                      onClick={() =>
-                        setActiveMenu(
-                          activeMenu === reporter.id ? null : reporter.id
-                        )
-                      }
-                    >
-                      ⋮
-                    </button>
-
-                    {activeMenu === reporter.id && (
-                      <div className="reporter-action-menu">
-                        <button
-                          onClick={() => toggleReporterStatus(reporter.id)}
-                        >
-                          {reporter.status === "Active"
-                            ? "Deactivate"
-                            : "Activate"}
-                        </button>
-                      </div>
-                    )}
+              {loading ? (
+                <tr>
+                  <td colSpan="10" className="no-reporters">
+                    Loading reporters...
                   </td>
                 </tr>
-              ))}
+              ) : visibleReporters.length > 0 ? (
+                visibleReporters.map((reporter) => (
+                  <tr key={reporter.id}>
+                    <td>
+                      <div className="reporter-avatar">
+                        {reporter.name
+                          ? reporter.name.charAt(0).toUpperCase()
+                          : "R"}
+                      </div>
+                    </td>
 
-              {visibleReporters.length === 0 && (
+                    <td className="reporter-name">{reporter.name}</td>
+                    <td>{reporter.reporterCode}</td>
+                    <td>{reporter.email}</td>
+                    <td>{reporter.phone || "—"}</td>
+                    <td>{reporter.total}</td>
+                    <td>{reporter.published}</td>
+
+                    <td>
+                      <span
+                        className={`reporter-status-badge ${
+                          reporter.status === "Active"
+                            ? "active"
+                            : "inactive"
+                        }`}
+                      >
+                        <i></i>
+                        {reporter.status}
+                      </span>
+                    </td>
+
+                    <td>{formatDate(reporter.joined)}</td>
+
+                    <td className="reporter-action-cell">
+                      <button
+                        className="reporter-action-btn"
+                        disabled={
+                          updatingId === reporter.id ||
+                          deletingId === reporter.id
+                        }
+                        onClick={() =>
+                          setActiveMenu(
+                            activeMenu === reporter.id
+                              ? null
+                              : reporter.id
+                          )
+                        }
+                      >
+                        {updatingId === reporter.id ||
+                        deletingId === reporter.id
+                          ? "..."
+                          : "⋮"}
+                      </button>
+
+                     {activeMenu === reporter.id && (
+  <div className="reporter-action-menu">
+    <button
+      type="button"
+      className="action-view-btn"
+      onClick={() => {
+        setSelectedReporter(reporter);
+        setShowProfileModal(true);
+        setActiveMenu(null);
+      }}
+    >
+      <span className="action-menu-icon">👤</span>
+      <span>View Profile</span>
+    </button>
+
+    <button
+      type="button"
+      className="action-status-btn"
+      onClick={() => {
+        toggleReporterStatus(reporter);
+        setActiveMenu(null);
+      }}
+    >
+      <span className="action-menu-icon">⏸</span>
+      <span>
+        {reporter.status === "Active" ? "Deactivate Acc" : "Activate Acc"}
+      </span>
+    </button>
+
+    <button
+      type="button"
+      className="action-delete-btn"
+      onClick={() => {
+        deleteReporter(reporter);
+        setActiveMenu(null);
+      }}
+    >
+      <span className="action-menu-icon">🗑</span>
+      <span>Delete Acc</span>
+    </button>
+  </div>
+)}
+                    </td>
+                  </tr>
+                ))
+              ) : (
                 <tr>
                   <td colSpan="10" className="no-reporters">
                     No reporters found.
@@ -410,10 +672,11 @@ function Reporters() {
           </table>
         </div>
 
-        {/* Pagination */}
+        {/* PAGINATION */}
         <div className="reporters-pagination">
           <div className="rows-per-page">
             <span>Rows per page:</span>
+
             <select
               value={rowsPerPage}
               onChange={(e) => {
@@ -428,9 +691,13 @@ function Reporters() {
           </div>
 
           <p>
-            Showing {filteredReporters.length === 0 ? 0 : startIndex + 1}–
-            {Math.min(startIndex + rowsPerPage, filteredReporters.length)} of{" "}
-            {filteredReporters.length} Reporters
+            Showing{" "}
+            {filteredReporters.length === 0 ? 0 : startIndex + 1}–
+            {Math.min(
+              startIndex + rowsPerPage,
+              filteredReporters.length
+            )}{" "}
+            of {filteredReporters.length} Reporters
           </p>
 
           <div className="pagination-buttons">
@@ -445,7 +712,9 @@ function Reporters() {
               (page) => (
                 <button
                   key={page}
-                  className={currentPage === page ? "current-page" : ""}
+                  className={
+                    currentPage === page ? "current-page" : ""
+                  }
                   onClick={() => setCurrentPage(page)}
                 >
                   {page}
@@ -463,11 +732,128 @@ function Reporters() {
         </div>
       </section>
 
-      {/* Add Reporter Modal */}
+      {/* VIEW REPORTER PROFILE MODAL */}
+      {showProfileModal && selectedReporter && (
+        <div
+          className="reporter-profile-overlay"
+          onClick={() => setShowProfileModal(false)}
+        >
+          <div
+            className="reporter-profile-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="reporter-profile-header">
+              <div>
+                <h2>Reporter Profile</h2>
+                <p>Complete reporter account information</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="reporter-profile-body">
+              <div className="reporter-profile-top">
+                <div className="reporter-profile-avatar">
+                  {selectedReporter.name
+                    ? selectedReporter.name.charAt(0).toUpperCase()
+                    : "R"}
+                </div>
+
+                <div>
+                  <h3>{selectedReporter.name}</h3>
+                  <p>{selectedReporter.reporterCode}</p>
+
+                  <span
+                    className={`reporter-status-badge ${
+                      selectedReporter.status === "Active"
+                        ? "active"
+                        : "inactive"
+                    }`}
+                  >
+                    <i></i>
+                    {selectedReporter.status}
+                  </span>
+                </div>
+              </div>
+
+              <div className="reporter-profile-details">
+                <div className="profile-detail-item">
+                  <span>Email Address</span>
+                  <strong>{selectedReporter.email || "—"}</strong>
+                </div>
+
+                <div className="profile-detail-item">
+                  <span>Contact Number</span>
+                  <strong>{selectedReporter.phone || "—"}</strong>
+                </div>
+
+                <div className="profile-detail-item">
+                  <span>Reporter ID</span>
+                  <strong>{selectedReporter.reporterCode}</strong>
+                </div>
+
+                <div className="profile-detail-item">
+                  <span>Date Joined</span>
+                  <strong>{formatDate(selectedReporter.joined)}</strong>
+                </div>
+              </div>
+
+              <div className="reporter-profile-news">
+                <h3>News Performance</h3>
+
+                <div className="profile-news-grid">
+                  <div>
+                    <span>Total News</span>
+                    <strong>{selectedReporter.total}</strong>
+                  </div>
+
+                  <div>
+                    <span>Published</span>
+                    <strong>{selectedReporter.published}</strong>
+                  </div>
+
+                  <div>
+                    <span>Approved</span>
+                    <strong>{selectedReporter.approved}</strong>
+                  </div>
+
+                  <div>
+                    <span>Pending</span>
+                    <strong>{selectedReporter.pending}</strong>
+                  </div>
+
+                  <div>
+                    <span>Rejected</span>
+                    <strong>{selectedReporter.rejected}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="reporter-profile-footer">
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD REPORTER MODAL */}
       {showModal && (
         <div
           className="reporter-modal-overlay"
-          onClick={() => setShowModal(false)}
+          onClick={() => {
+            if (!saving) setShowModal(false);
+          }}
         >
           <div
             className="reporter-modal"
@@ -475,16 +861,27 @@ function Reporters() {
           >
             <div className="reporter-modal-heading">
               <h2>Add New Reporter</h2>
-              <button onClick={() => setShowModal(false)}>×</button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setShowModal(false)}
+              >
+                ×
+              </button>
             </div>
 
             <form onSubmit={addReporter}>
               <label>Reporter Name</label>
               <input
                 required
+                maxLength={100}
                 value={newReporter.name}
                 onChange={(e) =>
-                  setNewReporter({ ...newReporter, name: e.target.value })
+                  setNewReporter({
+                    ...newReporter,
+                    name: e.target.value,
+                  })
                 }
                 placeholder="Enter reporter name"
               />
@@ -495,7 +892,10 @@ function Reporters() {
                 type="email"
                 value={newReporter.email}
                 onChange={(e) =>
-                  setNewReporter({ ...newReporter, email: e.target.value })
+                  setNewReporter({
+                    ...newReporter,
+                    email: e.target.value,
+                  })
                 }
                 placeholder="Enter email address"
               />
@@ -503,19 +903,64 @@ function Reporters() {
               <label>Contact Number</label>
               <input
                 required
+                type="tel"
+                maxLength={10}
+                pattern="[0-9]{10}"
                 value={newReporter.phone}
                 onChange={(e) =>
-                  setNewReporter({ ...newReporter, phone: e.target.value })
+                  setNewReporter({
+                    ...newReporter,
+                    phone: e.target.value.replace(/\D/g, ""),
+                  })
                 }
-                placeholder="Enter contact number"
+                placeholder="Enter 10-digit contact number"
               />
+
+              <label>Password</label>
+              <input
+                required
+                type="text"
+                autoComplete="new-password"
+                value={newReporter.password}
+                onChange={(e) => {
+                  setNewReporter({
+                    ...newReporter,
+                    password: e.target.value,
+                  });
+                  setError("");
+                }}
+                placeholder="Create a strong password"
+              />
+
+              <div className="reporter-password-rules">
+                <p className="password-rules-heading">
+                  Password must contain:
+                </p>
+
+                {passwordRules.map((rule, index) => (
+                  <div
+                    key={index}
+                    className={`password-rule ${
+                      rule.test ? "rule-valid" : "rule-invalid"
+                    }`}
+                  >
+                    <span className="password-rule-icon">
+                      {rule.test ? "✓" : "✕"}
+                    </span>
+                    <span>{rule.label}</span>
+                  </div>
+                ))}
+              </div>
 
               <label>Date Joined</label>
               <input
                 type="date"
                 value={newReporter.joined}
                 onChange={(e) =>
-                  setNewReporter({ ...newReporter, joined: e.target.value })
+                  setNewReporter({
+                    ...newReporter,
+                    joined: e.target.value,
+                  })
                 }
               />
 
@@ -523,12 +968,18 @@ function Reporters() {
                 <button
                   type="button"
                   className="cancel-reporter-btn"
+                  disabled={saving}
                   onClick={() => setShowModal(false)}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="save-reporter-btn">
-                  Add Reporter
+
+                <button
+                  type="submit"
+                  className="save-reporter-btn"
+                  disabled={saving || !isPasswordValid}
+                >
+                  {saving ? "Adding..." : "Add Reporter"}
                 </button>
               </div>
             </form>

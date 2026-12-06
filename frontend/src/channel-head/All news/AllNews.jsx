@@ -1,166 +1,8 @@
 
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
 import "./AllNews.css";
 
-const newsData = [
-  {
-    id: "NWS-001",
-    title: "Local Road Development Project Announced",
-    category: "Local News",
-    reporter: "Rohan Sharma",
-    editor: "Priya Desai",
-    submitted: "2026-04-24T10:30:00",
-    updated: "2026-04-24T11:15:00",
-    status: "Published",
-    description:
-      "The state government has announced a major road development project that will improve connectivity across key districts.",
-    thumbnail: "🚧",
-  },
-  {
-    id: "NWS-002",
-    title: "State Level Sports Competition Begins",
-    category: "Sports",
-    reporter: "Aman Verma",
-    editor: "Rajat Kapoor",
-    submitted: "2026-04-23T16:20:00",
-    updated: "2026-04-23T17:10:00",
-    status: "Approved",
-    description:
-      "Students from different districts participated in the state-level sports competition.",
-    thumbnail: "🏆",
-  },
-  {
-    id: "NWS-003",
-    title: "New Educational Policy Introduced",
-    category: "Education",
-    reporter: "Sneha Iyer",
-    editor: "Ankit Mehta",
-    submitted: "2026-04-22T12:15:00",
-    updated: "2026-04-22T13:00:00",
-    status: "Pending Review",
-    description:
-      "The government introduced a new educational policy focusing on modern learning methods.",
-    thumbnail: "📚",
-  },
-  {
-    id: "NWS-004",
-    title: "Technology Exhibition Organized",
-    category: "Technology",
-    reporter: "Vikram Rao",
-    editor: "Aditi Sharma",
-    submitted: "2026-04-21T11:45:00",
-    updated: "2026-04-21T12:30:00",
-    status: "Published",
-    description:
-      "A technology exhibition showcased innovative projects and new developments.",
-    thumbnail: "💻",
-  },
-  {
-    id: "NWS-005",
-    title: "City Cleanliness Campaign Launched",
-    category: "Local News",
-    reporter: "Kavya Nair",
-    editor: "Rajat Kapoor",
-    submitted: "2026-04-20T15:10:00",
-    updated: "2026-04-20T16:00:00",
-    status: "Rejected",
-    description:
-      "A city-wide cleanliness campaign was launched to encourage public participation.",
-    thumbnail: "🌳",
-  },
-  {
-    id: "NWS-006",
-    title: "District Cultural Festival Announced",
-    category: "Entertainment",
-    reporter: "Arjun Patel",
-    editor: "Priya Desai",
-    submitted: "2026-04-19T13:25:00",
-    updated: "2026-04-19T14:10:00",
-    status: "Published",
-    description:
-      "The district administration announced a cultural festival featuring local artists.",
-    thumbnail: "🎭",
-  },
-  {
-    id: "NWS-007",
-    title: "Important Health Awareness Programme",
-    category: "Health",
-    reporter: "Sneha Iyer",
-    editor: "Ankit Mehta",
-    submitted: "2026-04-18T09:30:00",
-    updated: "2026-04-18T10:20:00",
-    status: "Under Review",
-    description:
-      "A public health awareness programme will educate citizens about preventive healthcare.",
-    thumbnail: "🏥",
-  },
-  {
-    id: "NWS-008",
-    title: "Correction Needed in Election Report",
-    category: "Politics",
-    reporter: "Aman Verma",
-    editor: "Priya Desai",
-    submitted: "2026-04-17T14:00:00",
-    updated: "2026-04-17T15:30:00",
-    status: "Correction Required",
-    description:
-      "The submitted election report requires corrections before further editorial processing.",
-    thumbnail: "📰",
-  },
-  {
-    id: "NWS-009",
-    title: "National Science Fair Registration Opens",
-    category: "Education",
-    reporter: "Rohan Sharma",
-    editor: "Aditi Sharma",
-    submitted: "2026-04-16T11:00:00",
-    updated: "2026-04-16T11:45:00",
-    status: "Pending Review",
-    description:
-      "Registration for the national science fair has opened for students and institutions.",
-    thumbnail: "🔬",
-  },
-  {
-    id: "NWS-010",
-    title: "New Digital Banking Services Launched",
-    category: "Business",
-    reporter: "Kavya Nair",
-    editor: "Rajat Kapoor",
-    submitted: "2026-04-15T10:15:00",
-    updated: "2026-04-15T11:00:00",
-    status: "Approved",
-    description:
-      "A new range of digital banking services has been introduced for customers.",
-    thumbnail: "💳",
-  },
-  {
-    id: "NWS-011",
-    title: "Local Football Team Wins Championship",
-    category: "Sports",
-    reporter: "Arjun Patel",
-    editor: "Ankit Mehta",
-    submitted: "2026-04-14T16:00:00",
-    updated: "2026-04-14T17:00:00",
-    status: "Published",
-    description:
-      "The local football team celebrated a major victory in the district championship.",
-    thumbnail: "⚽",
-  },
-  {
-    id: "NWS-012",
-    title: "Municipal Development Meeting Held",
-    category: "Local News",
-    reporter: "Vikram Rao",
-    editor: "Priya Desai",
-    submitted: "2026-04-13T12:00:00",
-    updated: "2026-04-13T13:00:00",
-    status: "Rejected",
-    description:
-      "Municipal officials discussed upcoming development projects and public facilities.",
-    thumbnail: "🏛️",
-  },
-];
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const statusOptions = [
   "Pending Review",
@@ -173,7 +15,12 @@ const statusOptions = [
 
 const formatDate = (value) => {
   if (!value) return "-";
-  return new Date(value).toLocaleString("en-IN", {
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "-";
+
+  return date.toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -181,6 +28,54 @@ const formatDate = (value) => {
     minute: "2-digit",
     hour12: true,
   });
+};
+
+const normalizeStatus = (status) => {
+  const value = String(status || "").trim().toLowerCase();
+
+  switch (value) {
+    case "pending":
+    case "pending review":
+      return "Pending Review";
+    case "under review":
+      return "Under Review";
+    case "approved":
+      return "Approved";
+    case "rejected":
+      return "Rejected";
+    case "correction required":
+      return "Correction Required";
+    case "published":
+      return "Published";
+    default:
+      return status || "Pending Review";
+  }
+};
+
+const mapNewsData = (item) => {
+  const format = item.format || item.news_format || "Uncategorized";
+
+  return {
+    id: item.id,
+    displayId: `NWS-${String(item.id).padStart(3, "0")}`,
+    title: item.title || item.news_slug || "Untitled News",
+    category: item.category || format,
+    reporter: item.reporter_name || "Unknown Reporter",
+    editor: item.editor_name || item.editor || "—",
+    submitted: item.created_at || item.submitted_at || null,
+    updated: item.updated_at || item.created_at || null,
+    eventDate: item.event_date || null,
+    status: normalizeStatus(item.status),
+    description: item.description || item.script || "No news description available.",
+    script: item.script || "",
+    thumbnail: "📰",
+    mediaFiles: item.media_files || [],
+    location: item.location || "—",
+    format,
+    breakingNews: item.breaking_news || false,
+    feedback: item.editor_feedback || "",
+    raw: item,
+  };
 };
 
 const getStatusClass = (status) => {
@@ -202,44 +97,133 @@ const getStatusClass = (status) => {
   }
 };
 
-function AllNews() {
-  const navigate = useNavigate();
+const getMediaList = (mediaFiles) => {
+  let files = mediaFiles;
 
-  const [news] = useState(newsData);
-  const [selectedNews, setSelectedNews] = useState(newsData[0]);
+  if (typeof files === "string") {
+    try {
+      files = JSON.parse(files);
+    } catch {
+      files = [files];
+    }
+  }
+
+  if (!Array.isArray(files)) return [];
+
+  return files
+    .map((file) => {
+      if (typeof file === "string") {
+        return { url: file, name: file.split("/").pop() };
+      }
+
+      if (file && typeof file === "object") {
+        return {
+          url: file.url || file.path || file.file_url || "",
+          name: file.name || file.filename || "News attachment",
+        };
+      }
+
+      return null;
+    })
+    .filter((file) => file?.url);
+};
+
+const getMediaUrl = (url) => {
+  if (!url) return "";
+
+  if (/^https?:\/\//i.test(url) || url.startsWith("data:")) {
+    return url;
+  }
+
+  return `${API_BASE}/${url.replace(/^\/+/, "")}`;
+};
+
+function AllNews() {
+  const [news, setNews] = useState([]);
+  const [selectedNews, setSelectedNews] = useState(null);
+  const [viewNews, setViewNews] = useState(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All Categories");
   const [status, setStatus] = useState("All Status");
   const [reporter, setReporter] = useState("All Reporters");
   const [editor, setEditor] = useState("All Editors");
+
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+
   const [sort, setSort] = useState("newest");
   const [rowsPerPage, setRowsPerPage] = useState(6);
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Fetch all news from backend
+  const fetchNews = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const response = await fetch(`${API_BASE}/api/news`);
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to fetch news.");
+      }
+
+      const formattedNews = (data.news || []).map(mapNewsData);
+
+      setNews(formattedNews);
+
+      setSelectedNews((previous) => {
+        if (!previous) return formattedNews[0] || null;
+
+        return (
+          formattedNews.find((item) => item.id === previous.id) ||
+          formattedNews[0] ||
+          null
+        );
+      });
+    } catch (err) {
+      console.error("Fetch All News Error:", err);
+      setError(err.message || "Something went wrong while loading news.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchNews();
+  }, []);
+
+  // Filter options
   const categories = useMemo(
-    () => [...new Set(news.map((item) => item.category))],
+    () => [...new Set(news.map((item) => item.category).filter(Boolean))],
     [news]
   );
 
   const reporters = useMemo(
-    () => [...new Set(news.map((item) => item.reporter))],
+    () => [...new Set(news.map((item) => item.reporter).filter(Boolean))],
     [news]
   );
 
   const editors = useMemo(
-    () => [...new Set(news.map((item) => item.editor))],
+    () => [...new Set(news.map((item) => item.editor).filter(Boolean))],
     [news]
   );
 
+  // Search, filter and sort
   const filteredNews = useMemo(() => {
     let result = news.filter((item) => {
+      const searchValue = search.toLowerCase().trim();
+
       const searchMatch =
-        item.title.toLowerCase().includes(search.toLowerCase()) ||
-        item.id.toLowerCase().includes(search.toLowerCase()) ||
-        item.reporter.toLowerCase().includes(search.toLowerCase());
+        item.title.toLowerCase().includes(searchValue) ||
+        item.displayId.toLowerCase().includes(searchValue) ||
+        String(item.id).toLowerCase().includes(searchValue) ||
+        item.reporter.toLowerCase().includes(searchValue) ||
+        item.location.toLowerCase().includes(searchValue);
 
       const categoryMatch =
         category === "All Categories" || item.category === category;
@@ -253,9 +237,15 @@ function AllNews() {
       const editorMatch =
         editor === "All Editors" || item.editor === editor;
 
-      const itemDate = new Date(item.submitted);
-      const fromMatch = !fromDate || itemDate >= new Date(fromDate + "T00:00:00");
-      const toMatch = !toDate || itemDate <= new Date(toDate + "T23:59:59");
+      const itemDate = item.submitted ? new Date(item.submitted) : null;
+
+      const fromMatch =
+        !fromDate ||
+        (itemDate && itemDate >= new Date(`${fromDate}T00:00:00`));
+
+      const toMatch =
+        !toDate ||
+        (itemDate && itemDate <= new Date(`${toDate}T23:59:59`));
 
       return (
         searchMatch &&
@@ -268,11 +258,12 @@ function AllNews() {
       );
     });
 
-    result.sort((a, b) =>
-      sort === "newest"
-        ? new Date(b.submitted) - new Date(a.submitted)
-        : new Date(a.submitted) - new Date(b.submitted)
-    );
+    result.sort((a, b) => {
+      const dateA = new Date(a.submitted || 0).getTime();
+      const dateB = new Date(b.submitted || 0).getTime();
+
+      return sort === "newest" ? dateB - dateA : dateA - dateB;
+    });
 
     return result;
   }, [
@@ -287,20 +278,30 @@ function AllNews() {
     sort,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredNews.length / rowsPerPage));
-
-  const paginatedNews = filteredNews.slice(
-    (currentPage - 1) * rowsPerPage,
-    currentPage * rowsPerPage
+  // Pagination
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredNews.length / rowsPerPage)
   );
 
-  const counts = {
-    total: news.length,
-    pending: news.filter((n) => n.status === "Pending Review").length,
-    approved: news.filter((n) => n.status === "Approved").length,
-    rejected: news.filter((n) => n.status === "Rejected").length,
-    published: news.filter((n) => n.status === "Published").length,
-  };
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedNews = filteredNews.slice(
+    (safeCurrentPage - 1) * rowsPerPage,
+    safeCurrentPage * rowsPerPage
+  );
+
+  // Statistics
+  const counts = useMemo(
+    () => ({
+      total: news.length,
+      pending: news.filter((item) => item.status === "Pending Review").length,
+      approved: news.filter((item) => item.status === "Approved").length,
+      rejected: news.filter((item) => item.status === "Rejected").length,
+      published: news.filter((item) => item.status === "Published").length,
+    }),
+    [news]
+  );
 
   const resetFilters = () => {
     setSearch("");
@@ -319,6 +320,7 @@ function AllNews() {
     setCurrentPage(1);
   };
 
+  // Export CSV
   const exportCSV = () => {
     const headers = [
       "News ID",
@@ -326,17 +328,19 @@ function AllNews() {
       "Category",
       "Reporter",
       "Editor",
+      "Location",
       "Submitted Date",
       "Last Updated",
       "Status",
     ];
 
     const rows = filteredNews.map((item) => [
-      item.id,
+      item.displayId,
       item.title,
       item.category,
       item.reporter,
       item.editor,
+      item.location,
       formatDate(item.submitted),
       formatDate(item.updated),
       item.status,
@@ -344,7 +348,9 @@ function AllNews() {
 
     const csv = [headers, ...rows]
       .map((row) =>
-        row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")
+        row
+          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
+          .join(",")
       )
       .join("\n");
 
@@ -354,9 +360,14 @@ function AllNews() {
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
+
     link.href = url;
     link.download = "EM-AXIS-All-News.csv";
+
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+
     URL.revokeObjectURL(url);
   };
 
@@ -364,28 +375,85 @@ function AllNews() {
     setCurrentPage(Math.min(Math.max(page, 1), totalPages));
   };
 
+  // Open full news details
+  const openNewsDetails = (item) => {
+    setSelectedNews(item);
+    setViewNews(item);
+  };
+
+  // Close details popup
+  const closeNewsDetails = () => {
+    setViewNews(null);
+  };
+
+  // Close popup with Escape key
+  useEffect(() => {
+    if (!viewNews) return;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        closeNewsDetails();
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [viewNews]);
+
+  const renderThumbnail = (item) => {
+    const media = getMediaList(item.mediaFiles);
+    const firstImage = media.find((file) =>
+      /\.(jpg|jpeg|png|gif|webp|avif)(\?.*)?$/i.test(file.url)
+    );
+
+    if (firstImage) {
+      return (
+        <img
+          src={getMediaUrl(firstImage.url)}
+          alt="News thumbnail"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+      );
+    }
+
+    return item.thumbnail;
+  };
+
+  const detailMedia = viewNews ? getMediaList(viewNews.mediaFiles) : [];
+
   return (
     <div className="all-news-page">
+
+      {/* HEADING */}
       <div className="all-news-heading">
         <div>
-          <div className="all-news-breadcrumb">
-           
-            
-          </div>
-
+          <div className="all-news-breadcrumb"></div>
           <h1>All News Management</h1>
-          <p>Monitor and track all news submissions and editorial activities.</p>
+          <p>
+            Monitor and track all news submissions and editorial activities.
+          </p>
         </div>
 
-        <button className="all-news-export" onClick={exportCSV}>
+        <button
+          className="all-news-export"
+          onClick={exportCSV}
+          disabled={loading || news.length === 0}
+        >
           <span>⇩</span> Export Report
         </button>
       </div>
 
-      {/* Statistics */}
+      {/* STATISTICS */}
       <div className="all-news-stats">
         <button
-          className={`news-stat-card blue ${status === "All Status" ? "selected" : ""}`}
+          className={`news-stat-card blue ${
+            status === "All Status" ? "selected" : ""
+          }`}
           onClick={() => handleStatusCard("All Status")}
         >
           <span className="stat-icon">▤</span>
@@ -440,14 +508,14 @@ function AllNews() {
         </button>
       </div>
 
-      {/* Filters */}
+      {/* FILTERS */}
       <div className="all-news-filters">
         <div className="filter-row">
           <div className="news-search">
             <span>⌕</span>
             <input
               type="text"
-              placeholder="Search news by title, News ID or Reporter Name..."
+              placeholder="Search news by title, News ID, Reporter Name or Location..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -467,7 +535,9 @@ function AllNews() {
             >
               <option>All Categories</option>
               {categories.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
           </label>
@@ -483,7 +553,9 @@ function AllNews() {
             >
               <option>All Status</option>
               {statusOptions.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
           </label>
@@ -499,7 +571,9 @@ function AllNews() {
             >
               <option>All Reporters</option>
               {reporters.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
           </label>
@@ -517,7 +591,9 @@ function AllNews() {
             >
               <option>All Editors</option>
               {editors.map((item) => (
-                <option key={item}>{item}</option>
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
           </label>
@@ -552,16 +628,23 @@ function AllNews() {
                 type="radio"
                 name="newsSort"
                 checked={sort === "newest"}
-                onChange={() => setSort("newest")}
+                onChange={() => {
+                  setSort("newest");
+                  setCurrentPage(1);
+                }}
               />
               Newest First
             </label>
+
             <label>
               <input
                 type="radio"
                 name="newsSort"
                 checked={sort === "oldest"}
-                onChange={() => setSort("oldest")}
+                onChange={() => {
+                  setSort("oldest");
+                  setCurrentPage(1);
+                }}
               />
               Oldest First
             </label>
@@ -573,7 +656,7 @@ function AllNews() {
         </div>
       </div>
 
-      {/* News Table */}
+      {/* NEWS TABLE */}
       <div className="all-news-table-wrapper">
         <table className="all-news-table">
           <thead>
@@ -592,53 +675,90 @@ function AllNews() {
           </thead>
 
           <tbody>
-            {paginatedNews.map((item) => (
-              <tr
-                key={item.id}
-                className={
-                  selectedNews?.id === item.id ? "active-news-row" : ""
-                }
-                onClick={() => setSelectedNews(item)}
-              >
-                <td className="news-id">{item.id}</td>
-                <td>
-                  <div className="news-thumbnail">{item.thumbnail}</div>
+            {loading && (
+              <tr>
+                <td colSpan="10" className="no-news-found">
+                  Loading news from database...
                 </td>
-                <td className="news-title-cell">{item.title}</td>
-                <td>
-                  <span className="category-badge">
-                    {item.category}
-                  </span>
-                </td>
-                <td>{item.reporter}</td>
-                <td>{item.editor}</td>
-                <td>{formatDate(item.submitted)}</td>
-                <td>{formatDate(item.updated)}</td>
-                <td>
-                  <span className={`news-status ${getStatusClass(item.status)}`}>
-                    {item.status === "Published" && "✓ "}
-                    {item.status === "Approved" && "✓ "}
-                    {item.status === "Rejected" && "✕ "}
-                    {item.status === "Pending Review" && "◷ "}
-                    {item.status}
-                  </span>
-                </td>
-                <td>
+              </tr>
+            )}
+
+            {!loading && error && (
+              <tr>
+                <td colSpan="10" className="no-news-found">
+                  {error}
+                  <br />
                   <button
-                    className="news-view-action"
-                    title="View news details"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedNews(item);
-                    }}
+                    className="reset-filter"
+                    style={{ marginTop: "12px" }}
+                    onClick={fetchNews}
                   >
-                    ⋮
+                    Retry
                   </button>
                 </td>
               </tr>
-            ))}
+            )}
 
-            {paginatedNews.length === 0 && (
+            {!loading &&
+              !error &&
+              paginatedNews.map((item) => (
+                <tr
+                  key={item.id}
+                  className={
+                    selectedNews?.id === item.id ? "active-news-row" : ""
+                  }
+                  onClick={() => setSelectedNews(item)}
+                >
+                  <td className="news-id">{item.displayId}</td>
+
+                  <td>
+                    <div className="news-thumbnail">
+                      {renderThumbnail(item)}
+                    </div>
+                  </td>
+
+                  <td className="news-title-cell">{item.title}</td>
+
+                  <td>
+                    <span className="category-badge">
+                      {item.category}
+                    </span>
+                  </td>
+
+                  <td>{item.reporter}</td>
+                  <td>{item.editor}</td>
+                  <td>{formatDate(item.submitted)}</td>
+                  <td>{formatDate(item.updated)}</td>
+
+                  <td>
+                    <span
+                      className={`news-status ${getStatusClass(item.status)}`}
+                    >
+                      {item.status === "Published" && "✓ "}
+                      {item.status === "Approved" && "✓ "}
+                      {item.status === "Rejected" && "✕ "}
+                      {item.status === "Pending Review" && "◷ "}
+                      {item.status}
+                    </span>
+                  </td>
+
+                  <td>
+                    <button
+                      type="button"
+                      className="news-view-action"
+                      title="View complete news details"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openNewsDetails(item);
+                      }}
+                    >
+                      <span>View News</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+            {!loading && !error && paginatedNews.length === 0 && (
               <tr>
                 <td colSpan="10" className="no-news-found">
                   No news found matching your filters.
@@ -649,21 +769,21 @@ function AllNews() {
         </table>
       </div>
 
-      {/* News Preview */}
-      {selectedNews && (
+      {/* NEWS PREVIEW */}
+      {selectedNews && !loading && !error && (
         <div className="news-preview-panel">
           <div className="preview-main">
             <h3>♢ News Details Preview</h3>
 
             <div className="preview-content">
               <div className="preview-image">
-                {selectedNews.thumbnail}
+                {renderThumbnail(selectedNews)}
               </div>
 
               <div className="preview-description">
                 <h4>{selectedNews.title}</h4>
                 <p>{selectedNews.description}</p>
-                <span>{selectedNews.id}</span>
+                <span>{selectedNews.displayId}</span>
               </div>
             </div>
           </div>
@@ -671,25 +791,31 @@ function AllNews() {
           <div className="preview-metadata">
             <p>♙ <strong>Reporter:</strong> {selectedNews.reporter}</p>
             <p>♙ <strong>Editor:</strong> {selectedNews.editor}</p>
+            <p>⌖ <strong>Location:</strong> {selectedNews.location}</p>
             <p>▣ <strong>Submitted:</strong> {formatDate(selectedNews.submitted)}</p>
             <p>✓ <strong>Last Updated:</strong> {formatDate(selectedNews.updated)}</p>
             <p>▣ <strong>Category:</strong> {selectedNews.category}</p>
           </div>
 
           <div className="preview-status">
-            <span className={`news-status ${getStatusClass(selectedNews.status)}`}>
+            <span
+              className={`news-status ${getStatusClass(selectedNews.status)}`}
+            >
               {selectedNews.status}
             </span>
             <p>Current editorial status of this news article.</p>
-            <span className="view-only-label">Channel Head · View Only</span>
+            <span className="view-only-label">
+              Channel Head · View Only
+            </span>
           </div>
         </div>
       )}
 
-      {/* Pagination */}
+      {/* PAGINATION */}
       <div className="all-news-pagination">
         <div className="pagination-left">
           <span>Rows per page:</span>
+
           <select
             value={rowsPerPage}
             onChange={(e) => {
@@ -704,30 +830,44 @@ function AllNews() {
           </select>
 
           <span>
-            Showing {filteredNews.length === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1}
+            Showing{" "}
+            {filteredNews.length === 0
+              ? 0
+              : (safeCurrentPage - 1) * rowsPerPage + 1}
             –
-            {Math.min(currentPage * rowsPerPage, filteredNews.length)}
-            {" "}of {filteredNews.length} news
+            {Math.min(
+              safeCurrentPage * rowsPerPage,
+              filteredNews.length
+            )}{" "}
+            of {filteredNews.length} news
           </span>
         </div>
 
         <div className="pagination-buttons">
           <button
-            disabled={currentPage === 1}
-            onClick={() => changePage(currentPage - 1)}
+            disabled={safeCurrentPage === 1}
+            onClick={() => changePage(safeCurrentPage - 1)}
           >
             ‹ Previous
           </button>
 
           {Array.from({ length: totalPages }, (_, i) => i + 1)
-            .filter((page) => page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1)
+            .filter(
+              (page) =>
+                page === 1 ||
+                page === totalPages ||
+                Math.abs(page - safeCurrentPage) <= 1
+            )
             .map((page, index, array) => (
               <React.Fragment key={page}>
                 {index > 0 && page - array[index - 1] > 1 && (
                   <span className="pagination-dots">...</span>
                 )}
+
                 <button
-                  className={currentPage === page ? "current-page" : ""}
+                  className={
+                    safeCurrentPage === page ? "current-page" : ""
+                  }
                   onClick={() => changePage(page)}
                 >
                   {page}
@@ -736,13 +876,167 @@ function AllNews() {
             ))}
 
           <button
-            disabled={currentPage === totalPages}
-            onClick={() => changePage(currentPage + 1)}
+            disabled={safeCurrentPage === totalPages}
+            onClick={() => changePage(safeCurrentPage + 1)}
           >
             Next ›
           </button>
         </div>
       </div>
+
+      {/* COMPLETE NEWS DETAILS POPUP */}
+      {viewNews && (
+        <div
+          className="news-details-overlay"
+          onClick={closeNewsDetails}
+        >
+          <div
+            className="news-details-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="news-details-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="news-details-header">
+              <div>
+                <span className="news-details-subtitle">
+                  EM-AXIS · NEWS INFORMATION
+                </span>
+                <h2 id="news-details-title">Complete News Details</h2>
+                <p>{viewNews.displayId}</p>
+              </div>
+
+              <button
+                type="button"
+                className="news-details-close"
+                onClick={closeNewsDetails}
+                aria-label="Close news details"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="news-details-body">
+              <div className="news-details-title-section">
+                <div>
+                  <span className="news-details-label">NEWS HEADLINE</span>
+                  <h3>{viewNews.title}</h3>
+                </div>
+
+                <span
+                  className={`news-status ${getStatusClass(viewNews.status)}`}
+                >
+                  {viewNews.status}
+                </span>
+              </div>
+
+              <div className="news-details-grid">
+                <div className="news-detail-item">
+                  <span>Reporter Name</span>
+                  <strong>{viewNews.reporter}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Editor Name</span>
+                  <strong>{viewNews.editor}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Category / Format</span>
+                  <strong>{viewNews.category}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Location</span>
+                  <strong>{viewNews.location}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Submitted Date</span>
+                  <strong>{formatDate(viewNews.submitted)}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Last Updated</span>
+                  <strong>{formatDate(viewNews.updated)}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Event Date</span>
+                  <strong>{formatDate(viewNews.eventDate)}</strong>
+                </div>
+
+                <div className="news-detail-item">
+                  <span>Breaking News</span>
+                  <strong>{viewNews.breakingNews ? "Yes" : "No"}</strong>
+                </div>
+              </div>
+
+              <div className="news-detail-section">
+                <h3>News Description / Script</h3>
+                <div className="news-detail-text">
+                  {viewNews.script || viewNews.description || "No script available."}
+                </div>
+              </div>
+
+              {viewNews.feedback && (
+                <div className="news-detail-section">
+                  <h3>Editor Feedback</h3>
+                  <div className="news-detail-text">
+                    {viewNews.feedback}
+                  </div>
+                </div>
+              )}
+
+              <div className="news-detail-section">
+                <h3>Attached Media</h3>
+
+                {detailMedia.length > 0 ? (
+                  <div className="news-detail-media">
+                    {detailMedia.map((file, index) => {
+                      const url = getMediaUrl(file.url);
+                      const isImage = /\.(jpg|jpeg|png|gif|webp|avif)(\?.*)?$/i.test(
+                        file.url
+                      );
+
+                      return (
+                        <div className="news-detail-media-item" key={`${file.url}-${index}`}>
+                          {isImage ? (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              <img src={url} alt={file.name} />
+                            </a>
+                          ) : (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              <span className="news-media-file-icon">📎</span>
+                              <span>{file.name}</span>
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="news-no-media">
+                    No media files attached to this news.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="news-details-footer">
+              <span>Channel Head · View Only</span>
+
+              <button
+                type="button"
+                onClick={closeNewsDetails}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

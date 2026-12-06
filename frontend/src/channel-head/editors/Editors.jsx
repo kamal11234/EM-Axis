@@ -1,726 +1,678 @@
-
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
 import "./Editors.css";
 
+const API_URL = "http://localhost:5000";
+
+const formatDate = (value) => {
+  if (!value) return "—";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 function Editors() {
-  const navigate = useNavigate();
+  const [editors, setEditors] = useState([]);
+  const [summary, setSummary] = useState({
+    totalEditors: 0,
+    activeEditors: 0,
+    inactiveEditors: 0,
+    totalReviewed: 0,
+    totalApproved: 0,
+    totalRejected: 0,
+  });
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
-  const [department, setDepartment] = useState("All Departments");
   const [dateJoined, setDateJoined] = useState("");
-  const [sortBy, setSortBy] = useState("Newest First");
-  const [rowsPerPage, setRowsPerPage] = useState(5);
+  const [sortBy, setSortBy] = useState("newest");
   const [currentPage, setCurrentPage] = useState(1);
-  const [activeMenu, setActiveMenu] = useState(null);
-  const [showModal, setShowModal] = useState(false);
 
-  const [editors, setEditors] = useState([
-    {
-      id: "EDT-001",
-      name: "Neha Deshpande",
-      email: "neha.deshpande@ybit.in",
-      phone: "+91 87654 32109",
-      total: 78,
-      approved: 65,
-      rejected: 13,
-      status: "Active",
-      department: "General",
-      joined: "2025-01-12",
-      avatar: "👩🏻"
-    },
-    {
-      id: "EDT-002",
-      name: "Siddharth Kulkarni",
-      email: "siddharth.kulkarni@ybit.in",
-      phone: "+91 98234 56789",
-      total: 72,
-      approved: 60,
-      rejected: 12,
-      status: "Active",
-      department: "Sports",
-      joined: "2025-02-18",
-      avatar: "👨🏻"
-    },
-    {
-      id: "EDT-003",
-      name: "Pooja Sawant",
-      email: "pooja.sawant@ybit.in",
-      phone: "+91 91345 67890",
-      total: 68,
-      approved: 55,
-      rejected: 13,
-      status: "Active",
-      department: "Regional",
-      joined: "2025-02-25",
-      avatar: "👩🏻"
-    },
-    {
-      id: "EDT-004",
-      name: "Kunal Patil",
-      email: "kunal.patil@ybit.in",
-      phone: "+91 87612 34567",
-      total: 54,
-      approved: 48,
-      rejected: 6,
-      status: "Inactive",
-      department: "General",
-      joined: "2025-03-10",
-      avatar: "👨🏻"
-    },
-    {
-      id: "EDT-005",
-      name: "Vaishnavi Naik",
-      email: "vaishnavi.naik@ybit.in",
-      phone: "+91 90123 45678",
-      total: 50,
-      approved: 44,
-      rejected: 6,
-      status: "Active",
-      department: "Education",
-      joined: "2025-03-20",
-      avatar: "👩🏻"
-    },
-    {
-      id: "EDT-006",
-      name: "Rohan Patil",
-      email: "rohan.patil@ybit.in",
-      phone: "+91 98765 43210",
-      total: 45,
-      approved: 38,
-      rejected: 7,
-      status: "Active",
-      department: "Sports",
-      joined: "2025-04-05",
-      avatar: "👨🏻"
-    },
-    {
-      id: "EDT-007",
-      name: "Sneha Desai",
-      email: "sneha.desai@ybit.in",
-      phone: "+91 98765 11223",
-      total: 42,
-      approved: 30,
-      rejected: 12,
-      status: "Inactive",
-      department: "Regional",
-      joined: "2025-04-15",
-      avatar: "👩🏻"
-    },
-    {
-      id: "EDT-008",
-      name: "Vivek Sharma",
-      email: "vivek.sharma@ybit.in",
-      phone: "+91 98765 99887",
-      total: 38,
-      approved: 32,
-      rejected: 6,
-      status: "Active",
-      department: "General",
-      joined: "2025-05-10",
-      avatar: "👨🏻"
-    }
-  ]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
-  const [newEditor, setNewEditor] = useState({
-    name: "",
+  const [formData, setFormData] = useState({
+    full_name: "",
     email: "",
-    phone: "",
-    department: "General",
-    joined: ""
+    mobile: "",
+    password: "",
+    joining_date: new Date().toISOString().slice(0, 10),
   });
 
-  const filteredEditors = useMemo(() => {
-    let result = editors.filter((editor) => {
-      const searchMatch =
-        editor.name.toLowerCase().includes(search.toLowerCase()) ||
-        editor.email.toLowerCase().includes(search.toLowerCase()) ||
-        editor.id.toLowerCase().includes(search.toLowerCase());
+  const itemsPerPage = 8;
 
-      const statusMatch =
-        status === "All" || editor.status === status;
+  // =====================================
+  // FETCH EDITORS
+  // =====================================
+  const fetchEditors = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-      const departmentMatch =
-        department === "All Departments" ||
-        editor.department === department;
-
-      const dateMatch =
-        !dateJoined || editor.joined === dateJoined;
-
-      return (
-        searchMatch &&
-        statusMatch &&
-        departmentMatch &&
-        dateMatch
+      const response = await fetch(
+        `${API_URL}/api/channel-head/editors`
       );
-    });
 
-    result.sort((a, b) => {
-      if (sortBy === "Newest First") {
-        return new Date(b.joined) - new Date(a.joined);
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to fetch editors.");
       }
 
-      if (sortBy === "Oldest First") {
-        return new Date(a.joined) - new Date(b.joined);
-      }
+      setEditors(data.editors || []);
+      setSummary(
+        data.summary || {
+          totalEditors: 0,
+          activeEditors: 0,
+          inactiveEditors: 0,
+          totalReviewed: 0,
+          totalApproved: 0,
+          totalRejected: 0,
+        }
+      );
+    } catch (err) {
+      setError(err.message || "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      if (sortBy === "Name A-Z") {
-        return a.name.localeCompare(b.name);
-      }
+  useEffect(() => {
+    fetchEditors();
+  }, []);
 
-      return 0;
-    });
+  // =====================================
+  // SEARCH, FILTER AND SORT
+  // =====================================
+  const filteredEditors = useMemo(() => {
+    let result = [...editors];
+
+    const searchValue = search.trim().toLowerCase();
+
+    if (searchValue) {
+      result = result.filter((editor) => {
+        return (
+          String(editor.name || "").toLowerCase().includes(searchValue) ||
+          String(editor.email || "").toLowerCase().includes(searchValue) ||
+          String(editor.editorCode || "").toLowerCase().includes(searchValue) ||
+          String(editor.mobile || "").includes(searchValue)
+        );
+      });
+    }
+
+    if (status !== "All") {
+      result = result.filter(
+        (editor) =>
+          String(editor.status || "").toLowerCase() ===
+          status.toLowerCase()
+      );
+    }
+
+    if (dateJoined) {
+      result = result.filter((editor) => {
+        if (!editor.joining_date) return false;
+
+        return (
+          new Date(editor.joining_date).toISOString().slice(0, 10) ===
+          dateJoined
+        );
+      });
+    }
+
+    if (sortBy === "newest") {
+      result.sort((a, b) => Number(b.id) - Number(a.id));
+    } else if (sortBy === "oldest") {
+      result.sort((a, b) => Number(a.id) - Number(b.id));
+    } else if (sortBy === "name-asc") {
+      result.sort((a, b) =>
+        String(a.name).localeCompare(String(b.name))
+      );
+    } else if (sortBy === "name-desc") {
+      result.sort((a, b) =>
+        String(b.name).localeCompare(String(a.name))
+      );
+    } else if (sortBy === "most-reviewed") {
+      result.sort(
+        (a, b) =>
+          Number(b.total_reviewed) - Number(a.total_reviewed)
+      );
+    }
 
     return result;
-  }, [editors, search, status, department, dateJoined, sortBy]);
+  }, [editors, search, status, dateJoined, sortBy]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, status, dateJoined, sortBy]);
 
   const totalPages = Math.max(
     1,
-    Math.ceil(filteredEditors.length / rowsPerPage)
+    Math.ceil(filteredEditors.length / itemsPerPage)
   );
 
-  const startIndex = (currentPage - 1) * rowsPerPage;
-
-  const visibleEditors = filteredEditors.slice(
-    startIndex,
-    startIndex + rowsPerPage
+  const paginatedEditors = filteredEditors.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
   );
 
-  const activeCount = editors.filter(
-    (editor) => editor.status === "Active"
-  ).length;
+  // =====================================
+  // FORM INPUT HANDLER
+  // =====================================
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
 
-  const inactiveCount = editors.filter(
-    (editor) => editor.status === "Inactive"
-  ).length;
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
 
-  const totalReviewed = editors.reduce(
-    (sum, editor) => sum + editor.total,
-    0
-  );
+  // =====================================
+  // ADD EDITOR
+  // =====================================
+  const handleAddEditor = async (e) => {
+    e.preventDefault();
 
-  const totalApproved = editors.reduce(
-    (sum, editor) => sum + editor.approved,
-    0
-  );
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
 
-  const totalRejected = editors.reduce(
-    (sum, editor) => sum + editor.rejected,
-    0
-  );
+      const response = await fetch(
+        `${API_URL}/api/channel-head/editors`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(formData),
+        }
+      );
 
-  const mostActiveEditor = [...editors].sort(
-    (a, b) => b.total - a.total
-  )[0];
+      const data = await response.json();
 
-  const averageReviewed = editors.length
-    ? (totalReviewed / editors.length).toFixed(1)
-    : "0.0";
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to add editor.");
+      }
 
+      setSuccess("Editor added successfully.");
+      setShowAddModal(false);
+
+      setFormData({
+        full_name: "",
+        email: "",
+        mobile: "",
+        password: "",
+        joining_date: new Date().toISOString().slice(0, 10),
+      });
+
+      await fetchEditors();
+    } catch (err) {
+      setError(err.message || "Unable to add editor.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // =====================================
+  // ACTIVATE / DEACTIVATE EDITOR
+  // =====================================
+  const handleStatusChange = async (editor) => {
+    const currentStatus = String(editor.status || "").toLowerCase();
+    const newStatus =
+      currentStatus === "active" ? "Inactive" : "Active";
+
+    const confirmed = window.confirm(
+      `Are you sure you want to ${newStatus.toLowerCase()} ${editor.name}?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setUpdatingId(editor.id);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch(
+        `${API_URL}/api/channel-head/editors/${editor.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ status: newStatus }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to update status.");
+      }
+
+      setSuccess(data.message || "Editor status updated.");
+      await fetchEditors();
+    } catch (err) {
+      setError(err.message || "Unable to update editor status.");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  // =====================================
+  // RESET FILTERS
+  // =====================================
   const resetFilters = () => {
     setSearch("");
     setStatus("All");
-    setDepartment("All Departments");
     setDateJoined("");
-    setSortBy("Newest First");
+    setSortBy("newest");
     setCurrentPage(1);
   };
-
-  const addEditor = (e) => {
-    e.preventDefault();
-
-    const nextNumber =
-      Math.max(
-        0,
-        ...editors.map((editor) =>
-          Number(editor.id.split("-")[1])
-        )
-      ) + 1;
-
-    const editor = {
-      id: `EDT-${String(nextNumber).padStart(3, "0")}`,
-      name: newEditor.name,
-      email: newEditor.email,
-      phone: newEditor.phone,
-      total: 0,
-      approved: 0,
-      rejected: 0,
-      status: "Active",
-      department: newEditor.department,
-      joined:
-        newEditor.joined ||
-        new Date().toISOString().slice(0, 10),
-      avatar: "👤"
-    };
-
-    setEditors((prev) => [...prev, editor]);
-    setNewEditor({
-      name: "",
-      email: "",
-      phone: "",
-      department: "General",
-      joined: ""
-    });
-    setShowModal(false);
-    setCurrentPage(1);
-  };
-
-  const toggleEditorStatus = (id) => {
-    setEditors((prev) =>
-      prev.map((editor) =>
-        editor.id === id
-          ? {
-              ...editor,
-              status:
-                editor.status === "Active" ? "Inactive" : "Active"
-            }
-          : editor
-      )
-    );
-
-    setActiveMenu(null);
-  };
-
-  const formatDate = (date) =>
-    new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric"
-    });
 
   return (
     <div className="ch-editors">
-
-      {/* Page Heading */}
-      <div className="editors-page-heading">
+      {/* PAGE HEADER */}
+      <div className="ch-editors-header">
         <div>
           <h1>Editors Management</h1>
-          <p>Manage editors and monitor their editorial activities.</p>
+          <p>Manage your editorial team and monitor performance.</p>
         </div>
 
         <button
-          className="add-editor-btn"
-          onClick={() => setShowModal(true)}
+          className="ch-add-editor-btn"
+          onClick={() => {
+            setError("");
+            setSuccess("");
+            setShowAddModal(true);
+          }}
         >
-          <span>＋</span> Add New Editor
+          <span>+</span> Add Editor
         </button>
       </div>
 
-      {/* Statistics */}
-      <section className="editors-stats-grid">
-        <div className="editor-stat-card">
-          <div className="editor-stat-icon blue">👥</div>
-          <div className="editor-stat-info">
+      {/* ALERTS */}
+      {error && (
+        <div className="ch-editor-alert error">
+          <span>{error}</span>
+          <button onClick={() => setError("")}>×</button>
+        </div>
+      )}
+
+      {success && (
+        <div className="ch-editor-alert success">
+          <span>{success}</span>
+          <button onClick={() => setSuccess("")}>×</button>
+        </div>
+      )}
+
+      {/* STATISTICS */}
+      <div className="ch-editor-stats">
+        <div className="ch-editor-stat-card">
+          <div className="ch-editor-stat-icon blue">♙</div>
+          <div>
             <p>Total Editors</p>
-            <h2>{editors.length}</h2>
+            <h2>{summary.totalEditors}</h2>
           </div>
-          <span className="editor-stat-arrow">›</span>
         </div>
 
-        <div className="editor-stat-card">
-          <div className="editor-stat-icon green">✓</div>
-          <div className="editor-stat-info">
+        <div className="ch-editor-stat-card">
+          <div className="ch-editor-stat-icon green">✓</div>
+          <div>
             <p>Active Editors</p>
-            <h2>{activeCount}</h2>
+            <h2>{summary.activeEditors}</h2>
           </div>
-          <span className="editor-stat-arrow">›</span>
         </div>
 
-        <div className="editor-stat-card">
-          <div className="editor-stat-icon red">×</div>
-          <div className="editor-stat-info">
-            <p>Inactive Editors</p>
-            <h2>{inactiveCount}</h2>
-          </div>
-          <span className="editor-stat-arrow">›</span>
-        </div>
-
-        <div className="editor-stat-card">
-          <div className="editor-stat-icon purple">▤</div>
-          <div className="editor-stat-info">
+        <div className="ch-editor-stat-card">
+          <div className="ch-editor-stat-icon orange">◷</div>
+          <div>
             <p>Total News Reviewed</p>
-            <h2>{totalReviewed}</h2>
-          </div>
-          <span className="editor-stat-arrow">›</span>
-        </div>
-      </section>
-
-      {/* Filters */}
-      <section className="editors-filter-panel">
-        <div className="editor-search-box">
-          <span>⌕</span>
-          <input
-            type="text"
-            placeholder="Search editors by name, email or ID..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCurrentPage(1);
-            }}
-          />
-        </div>
-
-        <div className="editor-status-filter">
-          <strong>Status:</strong>
-          <div className="editor-status-buttons">
-            {["All", "Active", "Inactive"].map((item) => (
-              <button
-                key={item}
-                className={status === item ? "selected" : ""}
-                onClick={() => {
-                  setStatus(item);
-                  setCurrentPage(1);
-                }}
-              >
-                {item}
-              </button>
-            ))}
+            <h2>{summary.totalReviewed}</h2>
           </div>
         </div>
 
-        <div className="editor-department-filter">
-          <label>Department:</label>
+        <div className="ch-editor-stat-card">
+          <div className="ch-editor-stat-icon purple">★</div>
+          <div>
+            <p>Approved News</p>
+            <h2>{summary.totalApproved}</h2>
+          </div>
+        </div>
+      </div>
+
+      {/* EDITOR LIST */}
+      <div className="ch-editor-list-card">
+        <div className="ch-editor-list-heading">
+          <div>
+            <h2>All Editors</h2>
+            <p>View and manage registered editors</p>
+          </div>
+
+          <span className="ch-editor-count">
+            {filteredEditors.length} Editors
+          </span>
+        </div>
+
+        {/* FILTERS */}
+        <div className="ch-editor-filters">
+          <div className="ch-editor-search">
+            <span>⌕</span>
+            <input
+              type="text"
+              placeholder="Search name, email, editor ID..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
           <select
-            value={department}
-            onChange={(e) => {
-              setDepartment(e.target.value);
-              setCurrentPage(1);
-            }}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
           >
-            <option>All Departments</option>
-            <option>General</option>
-            <option>Sports</option>
-            <option>Regional</option>
-            <option>Education</option>
+            <option value="All">All Status</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
           </select>
-        </div>
 
-        <div className="editor-date-filter">
-          <label>Date Joined:</label>
           <input
             type="date"
             value={dateJoined}
-            onChange={(e) => {
-              setDateJoined(e.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={(e) => setDateJoined(e.target.value)}
+            title="Filter by joining date"
           />
-        </div>
 
-        <div className="editor-sort-filter">
-          <label>Sort By:</label>
           <select
             value={sortBy}
-            onChange={(e) => {
-              setSortBy(e.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={(e) => setSortBy(e.target.value)}
           >
-            <option>Newest First</option>
-            <option>Oldest First</option>
-            <option>Name A-Z</option>
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="name-asc">Name A-Z</option>
+            <option value="name-desc">Name Z-A</option>
+            <option value="most-reviewed">Most Reviewed</option>
           </select>
+
+          <button
+            className="ch-reset-filter-btn"
+            onClick={resetFilters}
+          >
+            Reset
+          </button>
         </div>
 
-        <button className="editor-reset-btn" onClick={resetFilters}>
-          ⟳ <span>Reset Filters</span>
-        </button>
-      </section>
-
-      {/* Editors Table */}
-      <section className="editors-table-panel">
-        <div className="editors-table-scroll">
-          <table className="editors-table">
+        {/* TABLE */}
+        <div className="ch-editor-table-wrapper">
+          <table className="ch-editor-table">
             <thead>
               <tr>
-                <th>Profile</th>
-                <th>Editor Name</th>
-                <th>Editor ID</th>
-                <th>Email Address</th>
-                <th>Contact Number</th>
-                <th>Total News<br />Reviewed</th>
-                <th>Approved<br />News</th>
-                <th>Rejected<br />News</th>
-                <th>Status</th>
-                <th>Joined Date</th>
-                <th>Actions</th>
+                <th>EDITOR</th>
+                <th>CONTACT</th>
+                <th>JOINING DATE</th>
+                <th>NEWS REVIEWED</th>
+                <th>APPROVED</th>
+                <th>REJECTED</th>
+                <th>AVG. REVIEW TIME</th>
+                <th>STATUS</th>
+                <th>ACTION</th>
               </tr>
             </thead>
 
             <tbody>
-              {visibleEditors.map((editor) => (
-                <tr key={editor.id}>
-                  <td>
-                    <div className="editor-avatar">
-                      {editor.avatar}
-                    </div>
-                  </td>
-
-                  <td className="editor-name">{editor.name}</td>
-                  <td>{editor.id}</td>
-                  <td>{editor.email}</td>
-                  <td>{editor.phone}</td>
-                  <td>{editor.total}</td>
-                  <td>{editor.approved}</td>
-                  <td>{editor.rejected}</td>
-
-                  <td>
-                    <span
-                      className={`editor-status-badge ${
-                        editor.status === "Active" ? "active" : "inactive"
-                      }`}
-                    >
-                      <i></i>
-                      {editor.status}
-                    </span>
-                  </td>
-
-                  <td>{formatDate(editor.joined)}</td>
-
-                  <td className="editor-action-cell">
-                    <button
-                      className="editor-action-btn"
-                      onClick={() =>
-                        setActiveMenu(
-                          activeMenu === editor.id ? null : editor.id
-                        )
-                      }
-                    >
-                      ⋮
-                    </button>
-
-                    {activeMenu === editor.id && (
-                      <div className="editor-action-menu">
-                        <button
-                          onClick={() => toggleEditorStatus(editor.id)}
-                        >
-                          {editor.status === "Active"
-                            ? "Deactivate"
-                            : "Activate"}
-                        </button>
-                      </div>
-                    )}
+              {loading ? (
+                <tr>
+                  <td colSpan="9" className="ch-editor-empty">
+                    Loading editors...
                   </td>
                 </tr>
-              ))}
-
-              {visibleEditors.length === 0 && (
+              ) : paginatedEditors.length === 0 ? (
                 <tr>
-                  <td colSpan="11" className="no-editors">
+                  <td colSpan="9" className="ch-editor-empty">
                     No editors found.
                   </td>
                 </tr>
+              ) : (
+                paginatedEditors.map((editor) => (
+                  <tr key={editor.id}>
+                    <td>
+                      <div className="ch-editor-person">
+                        <div className="ch-editor-avatar">
+                          {String(editor.name || "E")
+                            .charAt(0)
+                            .toUpperCase()}
+                        </div>
+
+                        <div>
+                          <strong>{editor.name}</strong>
+                          <span>{editor.editorCode}</span>
+                        </div>
+                      </div>
+                    </td>
+
+                    <td>
+                      <div className="ch-editor-contact">
+                        <span>{editor.email}</span>
+                        <small>{editor.mobile || "—"}</small>
+                      </div>
+                    </td>
+
+                    <td>{formatDate(editor.joining_date)}</td>
+
+                    <td>
+                      <strong>{editor.total_reviewed}</strong>
+                    </td>
+
+                    <td>
+                      <span className="ch-editor-number approved">
+                        {editor.approved}
+                      </span>
+                    </td>
+
+                    <td>
+                      <span className="ch-editor-number rejected">
+                        {editor.rejected}
+                      </span>
+                    </td>
+
+                    <td>{editor.avg_review_time || "N/A"}</td>
+
+                    <td>
+                      <span
+                        className={`ch-editor-status ${
+                          String(editor.status).toLowerCase() === "active"
+                            ? "active"
+                            : "inactive"
+                        }`}
+                      >
+                        {editor.status}
+                      </span>
+                    </td>
+
+                    <td>
+                      <button
+                        className={`ch-editor-action ${
+                          String(editor.status).toLowerCase() === "active"
+                            ? "deactivate"
+                            : "activate"
+                        }`}
+                        disabled={updatingId === editor.id}
+                        onClick={() => handleStatusChange(editor)}
+                      >
+                        {updatingId === editor.id
+                          ? "Updating..."
+                          : String(editor.status).toLowerCase() === "active"
+                          ? "Deactivate"
+                          : "Activate"}
+                      </button>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
-      </section>
 
-      {/* Performance Cards */}
-      <section className="editor-performance-grid">
+        {/* PAGINATION */}
+        {!loading && filteredEditors.length > 0 && (
+          <div className="ch-editor-pagination">
+            <span>
+              Showing{" "}
+              {(currentPage - 1) * itemsPerPage + 1}–
+              {Math.min(
+                currentPage * itemsPerPage,
+                filteredEditors.length
+              )}{" "}
+              of {filteredEditors.length} editors
+            </span>
 
-        <div className="editor-performance-card most-active-card">
-          <div className="performance-heading">
-            <span className="performance-icon trophy">🏆</span>
-            <h3>Most Active Editor</h3>
-          </div>
-
-          <div className="most-active-content">
-            <div className="most-active-avatar">
-              {mostActiveEditor?.avatar || "👤"}
-            </div>
             <div>
-              <strong>{mostActiveEditor?.name || "No Editor"}</strong>
-              <p>{mostActiveEditor?.total || 0} News Reviewed</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="editor-performance-card">
-          <div className="performance-heading">
-            <span className="performance-icon approved">✓</span>
-            <h3>Total News Approved</h3>
-          </div>
-          <div className="performance-number">
-            <strong>{totalApproved}</strong>
-            <span className="performance-growth green-growth">↑ 70%</span>
-            <div className="performance-bars">
-              {[15, 22, 30, 38, 47, 56].map((height, i) => (
-                <i key={i} style={{ height: `${height}px` }}></i>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="editor-performance-card">
-          <div className="performance-heading">
-            <span className="performance-icon rejected">×</span>
-            <h3>Total News Rejected</h3>
-          </div>
-          <div className="performance-number">
-            <strong>{totalRejected}</strong>
-            <span className="performance-growth red-growth">↑ 18%</span>
-            <div className="performance-bars">
-              {[15, 22, 30, 38, 47, 56].map((height, i) => (
-                <i key={i} style={{ height: `${height}px` }}></i>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="editor-performance-card">
-          <div className="performance-heading">
-            <span className="performance-icon review">▥</span>
-            <h3>Average News Review Count</h3>
-          </div>
-          <div className="performance-number">
-            <strong>{averageReviewed}</strong>
-            <div className="performance-bars">
-              {[15, 22, 30, 38, 47, 56].map((height, i) => (
-                <i key={i} style={{ height: `${height}px` }}></i>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pagination */}
-      <div className="editors-pagination">
-        <div className="editor-rows-select">
-          <span>Rows per page:</span>
-          <select
-            value={rowsPerPage}
-            onChange={(e) => {
-              setRowsPerPage(Number(e.target.value));
-              setCurrentPage(1);
-            }}
-          >
-            <option value={5}>5</option>
-            <option value={10}>10</option>
-            <option value={15}>15</option>
-          </select>
-        </div>
-
-        <p>
-          Showing {filteredEditors.length === 0 ? 0 : startIndex + 1}–
-          {Math.min(startIndex + rowsPerPage, filteredEditors.length)} of{" "}
-          {filteredEditors.length} Editors
-        </p>
-
-        <div className="editor-pagination-buttons">
-          <button
-            disabled={currentPage === 1}
-            onClick={() => setCurrentPage((prev) => prev - 1)}
-          >
-            ‹ <span>Previous</span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-            (page) => (
               <button
-                key={page}
-                className={currentPage === page ? "current" : ""}
-                onClick={() => setCurrentPage(page)}
+                disabled={currentPage === 1}
+                onClick={() =>
+                  setCurrentPage((page) => Math.max(1, page - 1))
+                }
               >
-                {page}
+                Previous
               </button>
-            )
-          )}
 
-          <button
-            disabled={currentPage === totalPages}
-            onClick={() => setCurrentPage((prev) => prev + 1)}
-          >
-            <span>Next</span> ›
-          </button>
-        </div>
+              <span className="ch-editor-page-number">
+                {currentPage} / {totalPages}
+              </span>
+
+              <button
+                disabled={currentPage === totalPages}
+                onClick={() =>
+                  setCurrentPage((page) =>
+                    Math.min(totalPages, page + 1)
+                  )
+                }
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Add Editor Modal */}
-      {showModal && (
+      {/* ADD EDITOR MODAL */}
+      {showAddModal && (
         <div
-          className="editor-modal-overlay"
-          onClick={() => setShowModal(false)}
+          className="ch-editor-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !saving) {
+              setShowAddModal(false);
+            }
+          }}
         >
-          <div
-            className="editor-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="editor-modal-heading">
-              <h2>Add New Editor</h2>
-              <button onClick={() => setShowModal(false)}>×</button>
+          <div className="ch-editor-modal">
+            <div className="ch-editor-modal-header">
+              <div>
+                <h2>Add New Editor</h2>
+                <p>Enter the details to create an editor account.</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                disabled={saving}
+              >
+                ×
+              </button>
             </div>
 
-            <form onSubmit={addEditor}>
-              <label>Editor Name</label>
-              <input
-                required
-                type="text"
-                placeholder="Enter editor name"
-                value={newEditor.name}
-                onChange={(e) =>
-                  setNewEditor({ ...newEditor, name: e.target.value })
-                }
-              />
+            <form onSubmit={handleAddEditor}>
+              <div className="ch-editor-form-group">
+                <label>Full Name *</label>
+                <input
+                  type="text"
+                  name="full_name"
+                  placeholder="Enter full name"
+                  value={formData.full_name}
+                  onChange={handleInputChange}
+                  maxLength="100"
+                  required
+                />
+              </div>
 
-              <label>Email Address</label>
-              <input
-                required
-                type="email"
-                placeholder="Enter email address"
-                value={newEditor.email}
-                onChange={(e) =>
-                  setNewEditor({ ...newEditor, email: e.target.value })
-                }
-              />
+              <div className="ch-editor-form-group">
+                <label>Email Address *</label>
+                <input
+                  type="email"
+                  name="email"
+                  placeholder="Enter email address"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  required
+                />
+              </div>
 
-              <label>Contact Number</label>
-              <input
-                required
-                type="text"
-                placeholder="Enter contact number"
-                value={newEditor.phone}
-                onChange={(e) =>
-                  setNewEditor({ ...newEditor, phone: e.target.value })
-                }
-              />
+              <div className="ch-editor-form-group">
+                <label>Mobile Number *</label>
+                <input
+                  type="tel"
+                  name="mobile"
+                  placeholder="10-digit mobile number"
+                  value={formData.mobile}
+                  onChange={handleInputChange}
+                  pattern="[0-9]{10}"
+                  maxLength="10"
+                  required
+                />
+              </div>
 
-              <label>Department</label>
-              <select
-                value={newEditor.department}
-                onChange={(e) =>
-                  setNewEditor({
-                    ...newEditor,
-                    department: e.target.value
-                  })
-                }
-              >
-                <option>General</option>
-                <option>Sports</option>
-                <option>Regional</option>
-                <option>Education</option>
-              </select>
+              <div className="ch-editor-form-group">
+                <label>Password *</label>
+                <input
+                  type="password"
+                  name="password"
+                  placeholder="Create a password"
+                  value={formData.password}
+                  onChange={handleInputChange}
+                  minLength="8"
+                  required
+                />
+                <small>
+                  Use uppercase, lowercase, number and special character.
+                </small>
+              </div>
 
-              <label>Date Joined</label>
-              <input
-                type="date"
-                value={newEditor.joined}
-                onChange={(e) =>
-                  setNewEditor({ ...newEditor, joined: e.target.value })
-                }
-              />
+              <div className="ch-editor-form-group">
+                <label>Joining Date *</label>
+                <input
+                  type="date"
+                  name="joining_date"
+                  value={formData.joining_date}
+                  onChange={handleInputChange}
+                  required
+                />
+              </div>
 
-              <div className="editor-modal-actions">
+              <div className="ch-editor-modal-actions">
                 <button
                   type="button"
-                  className="cancel-editor-btn"
-                  onClick={() => setShowModal(false)}
+                  className="ch-editor-cancel-btn"
+                  onClick={() => setShowAddModal(false)}
+                  disabled={saving}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="save-editor-btn">
-                  Add Editor
+
+                <button
+                  type="submit"
+                  className="ch-editor-save-btn"
+                  disabled={saving}
+                >
+                  {saving ? "Saving..." : "Add Editor"}
                 </button>
               </div>
             </form>

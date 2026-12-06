@@ -1,4 +1,4 @@
- 
+
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -56,6 +56,16 @@ export default function NewsReview() {
 
   const selectedNews = location.state?.news || null;
 
+  // =====================================
+  // CURRENT EDITOR DETAILS
+  // =====================================
+  const savedUser = JSON.parse(
+    sessionStorage.getItem("emAxisUser") || "{}"
+  );
+
+  const currentUser = savedUser.user || savedUser;
+  const editorId = Number(currentUser.id);
+
   const [news, setNews] = useState(selectedNews);
   const [status, setStatus] = useState(selectedNews?.status || "Pending");
   const [loading, setLoading] = useState(true);
@@ -66,6 +76,9 @@ export default function NewsReview() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
 
+  // =====================================
+  // LOAD NEWS
+  // =====================================
   useEffect(() => {
     let cancelled = false;
 
@@ -122,6 +135,9 @@ export default function NewsReview() {
     };
   }, [selectedNews?.id]);
 
+  // =====================================
+  // MEDIA FILES
+  // =====================================
   const mediaFiles = useMemo(() => {
     const files = news?.media_files || {};
 
@@ -144,14 +160,26 @@ export default function NewsReview() {
   const currentFiles = mediaFiles[activeMedia] || [];
   const currentFile = currentFiles[selectedFile] || null;
 
+  // =====================================
+  // CLOSE DIALOG
+  // =====================================
   const closeDialog = () => {
     setShowDialog("");
     setReason("");
   };
 
+  // =====================================
+  // UPDATE NEWS STATUS
+  // =====================================
   const updateStatus = async (nextStatus, feedback = "") => {
     if (!news?.id) {
       toast.error("News ID is missing. Please reopen the news from All News.");
+      return false;
+    }
+
+    // Validate editor ID
+    if (!Number.isInteger(editorId) || editorId <= 0) {
+      toast.error("Editor ID not found. Please login again.");
       return false;
     }
 
@@ -167,6 +195,7 @@ export default function NewsReview() {
         body: JSON.stringify({
           status: nextStatus,
           editor_feedback: feedback,
+          editorId: editorId,
         }),
       });
 
@@ -199,6 +228,9 @@ export default function NewsReview() {
     }
   };
 
+  // =====================================
+  // APPROVE NEWS
+  // =====================================
   const handleApprove = async () => {
     const success = await updateStatus("Approved");
 
@@ -207,6 +239,9 @@ export default function NewsReview() {
     }
   };
 
+  // =====================================
+  // PUBLISH NEWS
+  // =====================================
   const handlePublish = async () => {
     if (status !== "Approved") {
       toast.warning("Approve the news before publishing it.");
@@ -220,6 +255,9 @@ export default function NewsReview() {
     }
   };
 
+  // =====================================
+  // REJECT / CORRECTION ACTION
+  // =====================================
   const handleAction = async () => {
     if (!reason.trim()) {
       toast.warning(
@@ -246,11 +284,17 @@ export default function NewsReview() {
     }
   };
 
+  // =====================================
+  // CHANGE MEDIA TYPE
+  // =====================================
   const changeMediaType = (type) => {
     setActiveMedia(type);
     setSelectedFile(0);
   };
 
+  // =====================================
+  // LOADING
+  // =====================================
   if (loading) {
     return (
       <div className="ndr-page">
@@ -261,6 +305,9 @@ export default function NewsReview() {
     );
   }
 
+  // =====================================
+  // ERROR
+  // =====================================
   if (error && !news) {
     return (
       <div className="ndr-page">
@@ -280,6 +327,9 @@ export default function NewsReview() {
     );
   }
 
+  // =====================================
+  // NO NEWS
+  // =====================================
   if (!news) {
     return (
       <div className="ndr-page">
@@ -311,6 +361,9 @@ export default function NewsReview() {
   const updatedDate = formatDate(news.updated_at);
   const isFinal = ["Rejected", "Published"].includes(status);
 
+  // =====================================
+  // MAIN UI
+  // =====================================
   return (
     <div className="ndr-page">
       <header className="ndr-header">
@@ -407,7 +460,7 @@ export default function NewsReview() {
 
                 <div className="ndr-format-list">
                   <button type="button" className="selected">
-                    {news.format || "—"}
+                    {news.news_format || news.format || "—"}
                   </button>
                 </div>
               </div>
@@ -673,6 +726,7 @@ export default function NewsReview() {
         </aside>
       </div>
 
+      {/* REJECT / CORRECTION DIALOG */}
       {showDialog && (
         <div
           className="ndr-modal-overlay"

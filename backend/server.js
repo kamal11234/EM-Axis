@@ -64,6 +64,42 @@ async function createReporterNotification({
 }
 
 // =====================================
+// EDITOR NOTIFICATION HELPER
+// =====================================
+async function createEditorNotificationsForNews({
+  newsId,
+  title,
+  message,
+  category = "News Update",
+  type = "info",
+  details = message,
+}) {
+  const editors = await pool.query(
+    `SELECT id
+     FROM public.users
+     WHERE LOWER(role) = 'editor'
+       AND LOWER(COALESCE(account_status, 'Active')) = 'active'`
+  );
+
+  for (const editor of editors.rows) {
+    await pool.query(
+      `INSERT INTO public.editor_notifications
+        (editor_id, news_id, title, message, category, type, details)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        editor.id,
+        newsId,
+        title,
+        message,
+        category,
+        type,
+        details,
+      ]
+    );
+  }
+}
+
+// =====================================
 // HOME ROUTE
 // =====================================
 app.get("/", (req, res) => {
@@ -84,7 +120,8 @@ app.get("/api/health/db", async (req, res) => {
         current_schema() AS schema,
         to_regclass('public.users') AS users_table,
         to_regclass('public.news') AS news_table,
-        to_regclass('public.news_drafts') AS drafts_table
+        to_regclass('public.news_drafts') AS drafts_table,
+        to_regclass('public.news_reviews') AS reviews_table
     `);
 
     res.status(200).json({
@@ -104,6 +141,8 @@ app.get("/api/health/db", async (req, res) => {
 
 // =====================================
 // REGISTRATION API
+// NEW REPORTER = INACTIVE
+// EDITOR / CHANNEL HEAD = ACTIVE
 // =====================================
 app.post("/api/auth/register", async (req, res) => {
   try {
@@ -153,10 +192,18 @@ app.post("/api/auth/register", async (req, res) => {
       });
     }
 
-    if (password.length < 8) {
+    const passwordValid =
+      password.length >= 8 &&
+      /[A-Z]/.test(password) &&
+      /[a-z]/.test(password) &&
+      /[0-9]/.test(password) &&
+      /[^A-Za-z0-9]/.test(password);
+
+    if (!passwordValid) {
       return res.status(400).json({
         success: false,
-        message: "Password must contain at least 8 characters.",
+        message:
+          "Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number and one special character.",
       });
     }
 
@@ -207,11 +254,29 @@ app.post("/api/auth/register", async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
+    const initialStatus =
+      cleanRole === "reporter" ? "Inactive" : "Active";
+
     const result = await pool.query(
       `INSERT INTO public.users
-        (full_name, email, mobile, password_hash, role, joining_date)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, full_name, email, mobile, role, joining_date`,
+        (
+          full_name,
+          email,
+          mobile,
+          password_hash,
+          role,
+          joining_date,
+          account_status
+        )
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         account_status`,
       [
         cleanName,
         cleanEmail,
@@ -219,6 +284,7 @@ app.post("/api/auth/register", async (req, res) => {
         passwordHash,
         cleanRole,
         cleanJoiningDate,
+        initialStatus,
       ]
     );
 
@@ -246,6 +312,7 @@ app.post("/api/auth/register", async (req, res) => {
 
 // =====================================
 // LOGIN API
+// REPORTER MUST BE ACTIVATED BY CHANNEL HEAD
 // =====================================
 app.post("/api/auth/login", async (req, res) => {
   try {
@@ -269,7 +336,15 @@ app.post("/api/auth/login", async (req, res) => {
     const cleanRole = normalizeRole(role);
 
     const result = await pool.query(
-      `SELECT id, full_name, email, mobile, password_hash, role, joining_date, account_status
+      `SELECT
+         id,
+         full_name,
+         email,
+         mobile,
+         password_hash,
+         role,
+         joining_date,
+         account_status
        FROM public.users
        WHERE LOWER(email) = $1`,
       [cleanEmail]
@@ -312,6 +387,43 @@ app.post("/api/auth/login", async (req, res) => {
       });
     }
 
+    const accountStatus = String(
+      user.account_status || "Inactive"
+    ).trim();
+
+    if (
+      registeredRole === "reporter" &&
+      accountStatus.toLowerCase() !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message:
+          accountStatus.toLowerCase() === "deleted"
+            ? "This reporter account has been deleted."
+            : "Your account is inactive. Please contact the Channel Head.",
+      });
+    }
+
+    if (
+      registeredRole === "editor" &&
+      accountStatus.toLowerCase() !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your editor account is inactive.",
+      });
+    }
+
+    if (
+      registeredRole === "channel_head" &&
+      accountStatus.toLowerCase() !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your Channel Head account is inactive.",
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: "Login successful!",
@@ -322,6 +434,7 @@ app.post("/api/auth/login", async (req, res) => {
         mobile: user.mobile,
         role: registeredRole,
         joining_date: user.joining_date,
+        account_status: accountStatus,
       },
     });
   } catch (error) {
@@ -349,7 +462,13 @@ app.get("/api/users/:id", async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT id, full_name, email, mobile, role, joining_date
+      `SELECT
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         joining_date
        FROM public.users
        WHERE id = $1`,
       [userId]
@@ -391,10 +510,17 @@ app.get("/api/editor/profile/:id", async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT id, full_name, email, mobile, role, joining_date,
-              gender, account_status
+      `SELECT
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         gender,
+         account_status
        FROM public.users
-       WHERE id = $1 AND role = 'editor'`,
+       WHERE id = $1 AND LOWER(role) = 'editor'`,
       [userId]
     );
 
@@ -481,9 +607,16 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
            mobile = $2,
            gender = $3,
            account_status = $4
-       WHERE id = $5 AND role = 'editor'
-       RETURNING id, full_name, email, mobile, role, joining_date,
-                 gender, account_status`,
+       WHERE id = $5 AND LOWER(role) = 'editor'
+       RETURNING
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         gender,
+         account_status`,
       [
         full_name.trim(),
         mobile.trim(),
@@ -517,6 +650,7 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
 
 // =====================================
 // CREATE NEWS / SEND TO EDITOR
+// ONLY ACTIVE REPORTER
 // =====================================
 app.post("/api/news", async (req, res) => {
   try {
@@ -564,14 +698,16 @@ app.post("/api/news", async (req, res) => {
     const reporter = await pool.query(
       `SELECT id
        FROM public.users
-       WHERE id = $1 AND role = 'reporter'`,
+       WHERE id = $1
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
       [reporterID]
     );
 
     if (reporter.rows.length === 0) {
-      return res.status(404).json({
+      return res.status(403).json({
         success: false,
-        message: "Reporter account not found.",
+        message: "Active reporter account not found.",
       });
     }
 
@@ -602,16 +738,15 @@ app.post("/api/news", async (req, res) => {
     );
 
     const news = result.rows[0];
-    
-await createEditorNotificationsForNews({
-  newsId: news.id,
-  title: "New News Submitted",
-  message: `A new news report "${news.news_slug}" has been submitted for editorial review.`,
-  category: "New Submission",
-  type: "info",
-  details: `News: ${news.news_slug}\nStatus: ${news.status}`,
-});
 
+    await createEditorNotificationsForNews({
+      newsId: news.id,
+      title: "New News Submitted",
+      message: `A new news report "${news.news_slug}" has been submitted for editorial review.`,
+      category: "New Submission",
+      type: "info",
+      details: `News: ${news.news_slug}\nStatus: ${news.status}`,
+    });
 
     await createReporterNotification({
       reporterId: reporterID,
@@ -638,42 +773,6 @@ await createEditorNotificationsForNews({
     });
   }
 });
-
-
-
-async function createEditorNotificationsForNews({
-  newsId,
-  title,
-  message,
-  category = "News Update",
-  type = "info",
-  details = message,
-}) {
-  const editors = await pool.query(
-    `SELECT id
-     FROM public.users
-     WHERE LOWER(role) = 'editor'
-       AND COALESCE(account_status, 'Active') = 'Active'`
-  );
-
-  for (const editor of editors.rows) {
-    await pool.query(
-      `INSERT INTO public.editor_notifications
-        (editor_id, news_id, title, message, category, type, details)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        editor.id,
-        newsId,
-        title,
-        message,
-        category,
-        type,
-        details,
-      ]
-    );
-  }
-}
-
 
 // =====================================
 // FETCH REPORTER NEWS
@@ -768,14 +867,16 @@ app.get("/api/news", async (req, res) => {
 
 // =====================================
 // UPDATE NEWS STATUS / EDITOR FEEDBACK
-// FIX: Accept editor_feedback AND editorFeedback
+// SAVE EDITOR REVIEW HISTORY
 // =====================================
 app.patch("/api/news/:id/status", async (req, res) => {
+  let client;
+
   try {
     const newsID = validId(req.params.id);
+    const editorID = validId(req.body.editorId);
     const { status } = req.body;
 
-    // The frontend may send either naming convention.
     const editorFeedback =
       req.body.editor_feedback ?? req.body.editorFeedback ?? "";
 
@@ -791,6 +892,13 @@ app.patch("/api/news/:id/status", async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Invalid news ID.",
+      });
+    }
+
+    if (!editorID) {
+      return res.status(400).json({
+        success: false,
+        message: "Editor ID is required.",
       });
     }
 
@@ -823,7 +931,27 @@ app.patch("/api/news/:id/status", async (req, res) => {
       });
     }
 
-    const result = await pool.query(
+    const editorResult = await pool.query(
+      `SELECT id
+       FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'editor'
+         AND LOWER(COALESCE(account_status, 'Active')) = 'active'`,
+      [editorID]
+    );
+
+    if (editorResult.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: "Active editor account not found.",
+      });
+    }
+
+    client = await pool.connect();
+
+    await client.query("BEGIN");
+
+    const result = await client.query(
       `UPDATE public.news
        SET status = $1,
            editor_feedback = $2,
@@ -836,14 +964,12 @@ app.patch("/api/news/:id/status", async (req, res) => {
          status,
          editor_feedback,
          updated_at`,
-      [
-        status,
-        cleanFeedback || null,
-        newsID,
-      ]
+      [status, cleanFeedback || null, newsID]
     );
 
     if (result.rows.length === 0) {
+      await client.query("ROLLBACK");
+
       return res.status(404).json({
         success: false,
         message: "News not found.",
@@ -851,6 +977,23 @@ app.patch("/api/news/:id/status", async (req, res) => {
     }
 
     const updatedNews = result.rows[0];
+
+    if (status !== "Pending") {
+      await client.query(
+        `INSERT INTO public.news_reviews
+          (news_id, editor_id, status, editor_feedback)
+         VALUES ($1, $2, $3, $4)`,
+        [
+          newsID,
+          editorID,
+          status,
+          cleanFeedback || null,
+        ]
+      );
+    }
+
+    await client.query("COMMIT");
+
     const reason = updatedNews.editor_feedback;
 
     let notification;
@@ -914,16 +1057,28 @@ app.patch("/api/news/:id/status", async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "News status and editor feedback updated successfully.",
+      message: "News status and editor review updated successfully.",
       news: updatedNews,
     });
   } catch (error) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("ROLLBACK ERROR:", rollbackError.message);
+      }
+    }
+
     console.error("UPDATE NEWS STATUS ERROR:", error.message);
 
     return res.status(500).json({
       success: false,
       message: "Unable to update news status.",
     });
+  } finally {
+    if (client) {
+      client.release();
+    }
   }
 });
 
@@ -965,6 +1120,7 @@ app.get("/api/news/drafts/:reporterId", async (req, res) => {
 
 // =====================================
 // DRAFTS - CREATE DRAFT
+// ONLY ACTIVE REPORTER
 // =====================================
 app.post("/api/news/drafts", async (req, res) => {
   try {
@@ -989,15 +1145,18 @@ app.post("/api/news/drafts", async (req, res) => {
     }
 
     const reporter = await pool.query(
-      `SELECT id FROM public.users
-       WHERE id = $1 AND role = 'reporter'`,
+      `SELECT id
+       FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
       [reporterID]
     );
 
     if (reporter.rows.length === 0) {
-      return res.status(404).json({
+      return res.status(403).json({
         success: false,
-        message: "Reporter account not found.",
+        message: "Active reporter account not found.",
       });
     }
 
@@ -1189,9 +1348,9 @@ app.delete("/api/news/drafts/:id", async (req, res) => {
   }
 });
 
-/* =====================================
-   EDITOR NOTIFICATIONS - FETCH ALL
-===================================== */
+// =====================================
+// EDITOR NOTIFICATIONS - FETCH ALL
+// =====================================
 app.get("/api/notifications/editor/:editorId", async (req, res) => {
   try {
     const editorId = validId(req.params.editorId);
@@ -1249,10 +1408,9 @@ app.get("/api/notifications/editor/:editorId", async (req, res) => {
   }
 });
 
-
-/* =====================================
-   EDITOR - MARK ONE NOTIFICATION READ
-===================================== */
+// =====================================
+// EDITOR - MARK ONE NOTIFICATION READ
+// =====================================
 app.patch(
   "/api/notifications/editor/:editorId/:notificationId/read",
   async (req, res) => {
@@ -1298,10 +1456,9 @@ app.patch(
   }
 );
 
-
-/* =====================================
-   EDITOR - MARK ALL NOTIFICATIONS READ
-===================================== */
+// =====================================
+// EDITOR - MARK ALL NOTIFICATIONS READ
+// =====================================
 app.patch(
   "/api/notifications/editor/:editorId/read-all",
   async (req, res) => {
@@ -1352,7 +1509,6 @@ app.patch(
   }
 );
 
-
 // =====================================
 // REPORTER NOTIFICATIONS - GET ALL
 // =====================================
@@ -1368,8 +1524,11 @@ app.get("/api/notifications/reporter/:reporterId", async (req, res) => {
     }
 
     const reporter = await pool.query(
-      `SELECT id FROM public.users
-       WHERE id = $1 AND role = 'reporter'`,
+      `SELECT id
+       FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'`,
       [reporterID]
     );
 
@@ -1579,9 +1738,9 @@ app.delete(
   }
 );
 
-/* =====================================
-   GET ALL REPORTERS FROM DATABASE
-===================================== */
+// =====================================
+// GET ALL REPORTERS FROM DATABASE
+// =====================================
 app.get("/api/reporters", async (req, res) => {
   try {
     const result = await pool.query(`
@@ -1591,7 +1750,7 @@ app.get("/api/reporters", async (req, res) => {
         u.email,
         u.mobile,
         u.joining_date,
-        COALESCE(u.account_status, 'Active') AS status,
+        COALESCE(u.account_status, 'Inactive') AS status,
 
         COUNT(n.id)::int AS total,
 
@@ -1617,6 +1776,7 @@ app.get("/api/reporters", async (req, res) => {
         ON n.reporter_id = u.id
 
       WHERE LOWER(u.role) = 'reporter'
+        AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
 
       GROUP BY
         u.id,
@@ -1655,7 +1815,1249 @@ app.get("/api/reporters", async (req, res) => {
   }
 });
 
+// =====================================
+// CHANNEL HEAD - NEWS ACTIVITY API
+// WEEKLY / MONTHLY
+// =====================================
+app.get("/api/channel-head/news-activity", async (req, res) => {
+  try {
+    const period =
+      req.query.period === "Monthly" ? "Monthly" : "Weekly";
 
+    const result = await pool.query(
+      `
+      WITH buckets AS (
+        SELECT
+          gs::date AS bucket_start,
+
+          CASE
+            WHEN $1 = 'Weekly'
+              THEN gs::date + INTERVAL '1 day'
+            ELSE (gs::date + INTERVAL '1 month')::date
+          END AS bucket_end,
+
+          CASE
+            WHEN $1 = 'Weekly'
+              THEN TO_CHAR(gs, 'Dy')
+            ELSE TO_CHAR(gs, 'Mon')
+          END AS label
+
+        FROM generate_series(
+          CASE
+            WHEN $1 = 'Weekly'
+              THEN CURRENT_DATE - INTERVAL '6 days'
+            ELSE DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '5 months'
+          END,
+          CASE
+            WHEN $1 = 'Weekly'
+              THEN CURRENT_DATE
+            ELSE DATE_TRUNC('month', CURRENT_DATE)
+          END,
+          CASE
+            WHEN $1 = 'Weekly' THEN INTERVAL '1 day'
+            ELSE INTERVAL '1 month'
+          END
+        ) AS gs
+      )
+
+      SELECT
+        b.label,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news n
+          WHERE n.created_at >= b.bucket_start
+            AND n.created_at < b.bucket_end
+        )::int AS submitted,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news n
+          WHERE LOWER(n.status) = 'approved'
+            AND n.updated_at >= b.bucket_start
+            AND n.updated_at < b.bucket_end
+        )::int AS approved,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news n
+          WHERE LOWER(n.status) = 'published'
+            AND n.updated_at >= b.bucket_start
+            AND n.updated_at < b.bucket_end
+        )::int AS published
+
+      FROM buckets b
+      ORDER BY b.bucket_start;
+      `,
+      [period]
+    );
+
+    return res.status(200).json({
+      success: true,
+      activity: {
+        labels: result.rows.map((row) => row.label),
+        submitted: result.rows.map((row) => row.submitted),
+        approved: result.rows.map((row) => row.approved),
+        published: result.rows.map((row) => row.published),
+      },
+    });
+  } catch (error) {
+    console.error("NEWS ACTIVITY ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch news activity.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - NEWS STATUS OVERVIEW API
+// =====================================
+app.get("/api/channel-head/news-status", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        CASE
+          WHEN LOWER(status) = 'pending' THEN 'Pending Review'
+          WHEN LOWER(status) = 'approved' THEN 'Approved'
+          WHEN LOWER(status) = 'rejected' THEN 'Rejected'
+          WHEN LOWER(status) = 'published' THEN 'Published'
+          ELSE 'Other'
+        END AS status_name,
+        COUNT(*)::int AS total
+      FROM public.news
+      GROUP BY
+        CASE
+          WHEN LOWER(status) = 'pending' THEN 'Pending Review'
+          WHEN LOWER(status) = 'approved' THEN 'Approved'
+          WHEN LOWER(status) = 'rejected' THEN 'Rejected'
+          WHEN LOWER(status) = 'published' THEN 'Published'
+          ELSE 'Other'
+        END
+    `);
+
+    const statusMap = {
+      "Pending Review": 0,
+      Approved: 0,
+      Rejected: 0,
+      Published: 0,
+      Other: 0,
+    };
+
+    result.rows.forEach((row) => {
+      statusMap[row.status_name] = Number(row.total);
+    });
+
+    const total = Object.values(statusMap).reduce(
+      (sum, value) => sum + value,
+      0
+    );
+
+    const statusData = [
+      {
+        label: "Pending Review",
+        count: statusMap["Pending Review"],
+        color: "pending",
+      },
+      {
+        label: "Approved",
+        count: statusMap.Approved,
+        color: "approved",
+      },
+      {
+        label: "Rejected",
+        count: statusMap.Rejected,
+        color: "rejected",
+      },
+      {
+        label: "Published",
+        count: statusMap.Published,
+        color: "published",
+      },
+      {
+        label: "Other",
+        count: statusMap.Other,
+        color: "other",
+      },
+    ];
+
+    return res.status(200).json({
+      success: true,
+      total,
+      statusData: statusData.map((item) => ({
+        ...item,
+        percentage:
+          total > 0
+            ? ((item.count / total) * 100).toFixed(1)
+            : "0.0",
+      })),
+    });
+  } catch (error) {
+    console.error("NEWS STATUS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch news status.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD DASHBOARD - STATISTICS API
+// =====================================
+app.get("/api/channel-head/dashboard-stats", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        (
+          SELECT COUNT(*)
+          FROM public.users
+          WHERE LOWER(role) = 'reporter'
+            AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'
+        )::int AS total_reporters,
+
+        (
+          SELECT COUNT(*)
+          FROM public.users
+          WHERE LOWER(role) = 'editor'
+        )::int AS total_editors,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news
+        )::int AS total_news_submitted,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news
+          WHERE LOWER(status) = 'published'
+        )::int AS total_published_news
+    `);
+
+    return res.status(200).json({
+      success: true,
+      stats: result.rows[0],
+    });
+  } catch (error) {
+    console.error("DASHBOARD STATS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch dashboard statistics.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - UPDATE REPORTER STATUS
+// =====================================
+app.patch("/api/reporters/:id/status", async (req, res) => {
+  try {
+    const reporterId = validId(req.params.id);
+    const { status } = req.body;
+
+    if (!reporterId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reporter ID.",
+      });
+    }
+
+    if (!["Active", "Inactive"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid account status.",
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE public.users
+       SET account_status = $1
+       WHERE id = $2
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'
+       RETURNING
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         account_status`,
+      [status, reporterId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Reporter not found or already deleted.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Reporter ${status.toLowerCase()} successfully.`,
+      reporter: result.rows[0],
+    });
+  } catch (error) {
+    console.error("UPDATE REPORTER STATUS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update reporter status.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - DELETE REPORTER
+// SAFE SOFT DELETE
+// =====================================
+app.delete("/api/reporters/:id", async (req, res) => {
+  try {
+    const reporterId = validId(req.params.id);
+
+    if (!reporterId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reporter ID.",
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE public.users
+       SET account_status = 'Deleted'
+       WHERE id = $1
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, '')) <> 'deleted'
+       RETURNING id, full_name`,
+      [reporterId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Reporter not found or already deleted.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Reporter deleted successfully.",
+      reporter: result.rows[0],
+    });
+  } catch (error) {
+    console.error("DELETE REPORTER ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete reporter.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - REPORTS & ANALYTICS API
+// FETCH REAL DATABASE ANALYTICS
+// =====================================
+app.get("/api/channel-head/reports-analytics", async (req, res) => {
+  try {
+    const { startDate, endDate, format, reporterId, editorId } = req.query;
+
+    const validDate = (value) => {
+      if (!value) return null;
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return undefined;
+      }
+
+      const date = new Date(`${value}T00:00:00.000Z`);
+
+      if (
+        Number.isNaN(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== value
+      ) {
+        return undefined;
+      }
+
+      return value;
+    };
+
+    const cleanStartDate = validDate(startDate);
+    const cleanEndDate = validDate(endDate);
+
+    if (cleanStartDate === undefined || cleanEndDate === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid date format. Use YYYY-MM-DD.",
+      });
+    }
+
+    if (
+      cleanStartDate &&
+      cleanEndDate &&
+      cleanStartDate > cleanEndDate
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Start date cannot be after end date.",
+      });
+    }
+
+    const cleanReporterId = reporterId
+      ? validId(reporterId)
+      : null;
+
+    const cleanEditorId = editorId
+      ? validId(editorId)
+      : null;
+
+    if (reporterId && !cleanReporterId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reporter ID.",
+      });
+    }
+
+    if (editorId && !cleanEditorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid editor ID.",
+      });
+    }
+
+    const allowedFormats = [
+      "AV",
+      "AVB",
+      "TikTak",
+      "WKT",
+      "PKG",
+      "One-to-One",
+    ];
+
+    const cleanFormat = format ? String(format).trim() : null;
+
+    if (cleanFormat && !allowedFormats.includes(cleanFormat)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid news format.",
+      });
+    }
+
+    const requestedPeriod = String(req.query.period || "Monthly");
+
+    const period = ["Daily", "Weekly", "Monthly"].includes(
+      requestedPeriod
+    )
+      ? requestedPeriod
+      : "Monthly";
+
+    const today = new Date();
+
+    const todayUTC = new Date(
+      Date.UTC(
+        today.getUTCFullYear(),
+        today.getUTCMonth(),
+        today.getUTCDate()
+      )
+    );
+
+    const toDateString = (date) =>
+      date.toISOString().slice(0, 10);
+
+    const trendEnd = cleanEndDate
+      ? new Date(`${cleanEndDate}T00:00:00.000Z`)
+      : todayUTC;
+
+    let trendStart;
+
+    if (cleanStartDate) {
+      trendStart = new Date(
+        `${cleanStartDate}T00:00:00.000Z`
+      );
+    } else {
+      trendStart = new Date(trendEnd);
+
+      if (period === "Daily") {
+        trendStart.setUTCDate(trendStart.getUTCDate() - 6);
+      } else if (period === "Weekly") {
+        trendStart.setUTCDate(trendStart.getUTCDate() - 55);
+      } else {
+        trendStart.setUTCDate(1);
+        trendStart.setUTCMonth(trendStart.getUTCMonth() - 5);
+      }
+    }
+
+    if (period === "Weekly") {
+      const day = trendStart.getUTCDay();
+      const difference = day === 0 ? 6 : day - 1;
+
+      trendStart.setUTCDate(
+        trendStart.getUTCDate() - difference
+      );
+    } else if (period === "Monthly") {
+      trendStart.setUTCDate(1);
+    }
+
+    const trendStartString = toDateString(trendStart);
+    const trendEndString = toDateString(trendEnd);
+
+    const interval =
+      period === "Daily"
+        ? "1 day"
+        : period === "Weekly"
+        ? "7 days"
+        : "1 month";
+
+    const queryParams = [
+      cleanStartDate,
+      cleanEndDate,
+      cleanFormat,
+      cleanReporterId,
+      cleanEditorId,
+    ];
+
+    // -------------------------------------
+    // 1. SUMMARY STATISTICS
+    // -------------------------------------
+    const statsResult = await pool.query(
+      `
+      SELECT
+        COUNT(*)::int AS "totalNews",
+
+        COUNT(*) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'approved'
+        )::int AS approved,
+
+        COUNT(*) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'rejected'
+        )::int AS rejected,
+
+        COUNT(*) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'published'
+        )::int AS published,
+
+        COUNT(*) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'pending'
+        )::int AS pending
+
+      FROM public.news n
+
+      WHERE
+        ($1::date IS NULL OR n.created_at >= $1::date)
+
+        AND (
+          $2::date IS NULL
+          OR n.created_at < ($2::date + INTERVAL '1 day')
+        )
+
+        AND ($3::text IS NULL OR n.news_format = $3)
+
+        AND ($4::int IS NULL OR n.reporter_id = $4)
+
+        AND (
+          $5::int IS NULL
+          OR EXISTS (
+            SELECT 1
+            FROM public.news_reviews nr
+            WHERE nr.news_id = n.id
+              AND nr.editor_id = $5
+          )
+        )
+      `,
+      queryParams
+    );
+
+    // -------------------------------------
+    // 2. NEWS FORMAT DISTRIBUTION
+    // -------------------------------------
+    const formatResult = await pool.query(
+      `
+      SELECT
+        n.news_format AS format,
+        COUNT(*)::int AS count
+
+      FROM public.news n
+
+      WHERE
+        ($1::date IS NULL OR n.created_at >= $1::date)
+
+        AND (
+          $2::date IS NULL
+          OR n.created_at < ($2::date + INTERVAL '1 day')
+        )
+
+        AND ($3::text IS NULL OR n.news_format = $3)
+
+        AND ($4::int IS NULL OR n.reporter_id = $4)
+
+        AND (
+          $5::int IS NULL
+          OR EXISTS (
+            SELECT 1
+            FROM public.news_reviews nr
+            WHERE nr.news_id = n.id
+              AND nr.editor_id = $5
+          )
+        )
+
+      GROUP BY n.news_format
+      ORDER BY count DESC
+      `,
+      queryParams
+    );
+
+    // -------------------------------------
+    // 3. REPORTER PERFORMANCE
+    // -------------------------------------
+    const reporterResult = await pool.query(
+      `
+      SELECT
+        u.id AS reporter_id,
+        u.full_name AS name,
+
+        COUNT(n.id)::int AS total,
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'approved'
+        )::int AS approved,
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'rejected'
+        )::int AS rejected,
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(n.status, '')) = 'published'
+        )::int AS published,
+
+        CASE
+          WHEN COUNT(n.id) = 0 THEN 0
+          ELSE ROUND(
+            (
+              COUNT(n.id) FILTER (
+                WHERE LOWER(COALESCE(n.status, ''))
+                IN ('approved', 'published')
+              )::numeric / COUNT(n.id)
+            ) * 100
+          )::int
+        END AS performance
+
+      FROM public.users u
+
+      LEFT JOIN public.news n
+        ON n.reporter_id = u.id
+
+        AND ($1::date IS NULL OR n.created_at >= $1::date)
+
+        AND (
+          $2::date IS NULL
+          OR n.created_at < ($2::date + INTERVAL '1 day')
+        )
+
+        AND ($3::text IS NULL OR n.news_format = $3)
+
+        AND (
+          $5::int IS NULL
+          OR EXISTS (
+            SELECT 1
+            FROM public.news_reviews nr
+            WHERE nr.news_id = n.id
+              AND nr.editor_id = $5
+          )
+        )
+
+      WHERE LOWER(u.role) = 'reporter'
+        AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
+        AND ($4::int IS NULL OR u.id = $4)
+
+      GROUP BY u.id, u.full_name
+      ORDER BY total DESC, u.full_name ASC
+      `,
+      queryParams
+    );
+
+    // -------------------------------------
+    // 4. EDITOR PERFORMANCE
+    // -------------------------------------
+    const editorResult = await pool.query(
+      `
+      SELECT
+        u.id AS editor_id,
+        u.full_name AS name,
+
+        COUNT(n.id)::int AS "totalReviewed",
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'approved'
+        )::int AS approved,
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'rejected'
+        )::int AS rejected,
+
+        COUNT(n.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'published'
+        )::int AS published,
+
+        COALESCE(
+          ROUND(
+            AVG(
+              EXTRACT(
+                EPOCH FROM (nr.reviewed_at - n.created_at)
+              ) / 3600
+            )::numeric,
+            1
+          )::text || ' hrs',
+          'N/A'
+        ) AS "avgReviewTime"
+
+      FROM public.users u
+
+      LEFT JOIN public.news_reviews nr
+        ON nr.editor_id = u.id
+
+        AND ($1::date IS NULL OR nr.reviewed_at >= $1::date)
+
+        AND (
+          $2::date IS NULL
+          OR nr.reviewed_at < ($2::date + INTERVAL '1 day')
+        )
+
+      LEFT JOIN public.news n
+        ON n.id = nr.news_id
+
+        AND ($3::text IS NULL OR n.news_format = $3)
+
+        AND ($4::int IS NULL OR n.reporter_id = $4)
+
+      WHERE LOWER(u.role) = 'editor'
+        AND ($5::int IS NULL OR u.id = $5)
+
+      GROUP BY u.id, u.full_name
+      ORDER BY "totalReviewed" DESC, u.full_name ASC
+      `,
+      queryParams
+    );
+
+    // -------------------------------------
+    // 5. DAILY / WEEKLY / MONTHLY NEWS TREND
+    // -------------------------------------
+    const trendResult = await pool.query(
+      `
+      WITH buckets AS (
+        SELECT
+          gs::date AS bucket_start,
+
+          CASE
+            WHEN $8 = '1 day'
+              THEN gs::date + INTERVAL '1 day'
+            WHEN $8 = '7 days'
+              THEN gs::date + INTERVAL '7 days'
+            ELSE (gs::date + INTERVAL '1 month')::date
+          END AS bucket_end
+
+        FROM generate_series(
+          $6::date,
+          $7::date,
+          $8::interval
+        ) AS gs
+      )
+
+      SELECT
+        CASE
+          WHEN $9 = 'Daily'
+            THEN TO_CHAR(b.bucket_start, 'DD Mon')
+
+          WHEN $9 = 'Weekly'
+            THEN 'Week ' || ROW_NUMBER() OVER (
+              ORDER BY b.bucket_start
+            )
+
+          ELSE TO_CHAR(b.bucket_start, 'Mon YYYY')
+        END AS month,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news n
+          WHERE n.created_at >= b.bucket_start
+            AND n.created_at < b.bucket_end
+
+            AND ($1::date IS NULL OR n.created_at >= $1::date)
+
+            AND (
+              $2::date IS NULL
+              OR n.created_at < ($2::date + INTERVAL '1 day')
+            )
+
+            AND ($3::text IS NULL OR n.news_format = $3)
+
+            AND ($4::int IS NULL OR n.reporter_id = $4)
+
+            AND (
+              $5::int IS NULL
+              OR EXISTS (
+                SELECT 1
+                FROM public.news_reviews nr
+                WHERE nr.news_id = n.id
+                  AND nr.editor_id = $5
+              )
+            )
+        )::int AS submitted,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news_reviews nr
+          JOIN public.news n ON n.id = nr.news_id
+
+          WHERE LOWER(nr.status) = 'approved'
+            AND nr.reviewed_at >= b.bucket_start
+            AND nr.reviewed_at < b.bucket_end
+
+            AND ($1::date IS NULL OR nr.reviewed_at >= $1::date)
+
+            AND (
+              $2::date IS NULL
+              OR nr.reviewed_at < ($2::date + INTERVAL '1 day')
+            )
+
+            AND ($3::text IS NULL OR n.news_format = $3)
+
+            AND ($4::int IS NULL OR n.reporter_id = $4)
+
+            AND ($5::int IS NULL OR nr.editor_id = $5)
+        )::int AS approved,
+
+        (
+          SELECT COUNT(*)
+          FROM public.news_reviews nr
+          JOIN public.news n ON n.id = nr.news_id
+
+          WHERE LOWER(nr.status) = 'published'
+            AND nr.reviewed_at >= b.bucket_start
+            AND nr.reviewed_at < b.bucket_end
+
+            AND ($1::date IS NULL OR nr.reviewed_at >= $1::date)
+
+            AND (
+              $2::date IS NULL
+              OR nr.reviewed_at < ($2::date + INTERVAL '1 day')
+            )
+
+            AND ($3::text IS NULL OR n.news_format = $3)
+
+            AND ($4::int IS NULL OR n.reporter_id = $4)
+
+            AND ($5::int IS NULL OR nr.editor_id = $5)
+        )::int AS published
+
+      FROM buckets b
+      ORDER BY b.bucket_start
+      `,
+      [
+        ...queryParams,
+        trendStartString,
+        trendEndString,
+        interval,
+        period,
+      ]
+    );
+
+    // -------------------------------------
+    // 6. RECENT EDITOR ACTIVITY
+    // -------------------------------------
+    const activityResult = await pool.query(
+      `
+      SELECT
+        nr.id,
+        nr.status,
+        n.news_slug,
+        nr.reviewed_at,
+        u.full_name AS editor_name
+
+      FROM public.news_reviews nr
+
+      JOIN public.news n
+        ON n.id = nr.news_id
+
+      JOIN public.users u
+        ON u.id = nr.editor_id
+
+      WHERE
+        ($1::date IS NULL OR nr.reviewed_at >= $1::date)
+
+        AND (
+          $2::date IS NULL
+          OR nr.reviewed_at < ($2::date + INTERVAL '1 day')
+        )
+
+        AND ($3::text IS NULL OR n.news_format = $3)
+
+        AND ($4::int IS NULL OR n.reporter_id = $4)
+
+        AND ($5::int IS NULL OR nr.editor_id = $5)
+
+      ORDER BY nr.reviewed_at DESC
+      LIMIT 10
+      `,
+      queryParams
+    );
+
+    // -------------------------------------
+    // FINAL RESPONSE
+    // -------------------------------------
+    return res.status(200).json({
+      success: true,
+      stats: statsResult.rows[0],
+      formatDistribution: formatResult.rows,
+      reporterPerformance: reporterResult.rows,
+      editorPerformance: editorResult.rows,
+      monthlyTrend: trendResult.rows,
+      recentActivity: activityResult.rows,
+    });
+  } catch (error) {
+    console.error("REPORTS ANALYTICS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch reports and analytics data.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - FETCH ALL EDITORS
+// =====================================
+app.get("/api/channel-head/editors", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        u.id,
+        u.full_name AS name,
+        u.email,
+        u.mobile,
+        u.joining_date,
+        COALESCE(u.account_status, 'Active') AS status,
+
+        COUNT(nr.id)::int AS total_reviewed,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'approved'
+        )::int AS approved,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'rejected'
+        )::int AS rejected,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(COALESCE(nr.status, '')) = 'published'
+        )::int AS published,
+
+        COALESCE(
+          ROUND(
+            AVG(
+              EXTRACT(EPOCH FROM (nr.reviewed_at - n.created_at)) / 3600
+            )::numeric,
+            1
+          )::text || ' hrs',
+          'N/A'
+        ) AS avg_review_time
+
+      FROM public.users u
+
+      LEFT JOIN public.news_reviews nr
+        ON nr.editor_id = u.id
+
+      LEFT JOIN public.news n
+        ON n.id = nr.news_id
+
+      WHERE LOWER(u.role) = 'editor'
+
+      GROUP BY
+        u.id,
+        u.full_name,
+        u.email,
+        u.mobile,
+        u.joining_date,
+        u.account_status
+
+      ORDER BY u.id DESC
+    `);
+
+    const editors = result.rows.map((editor) => ({
+      ...editor,
+      id: Number(editor.id),
+      editorCode: `EDT-${String(editor.id).padStart(3, "0")}`,
+      total_reviewed: Number(editor.total_reviewed),
+      approved: Number(editor.approved),
+      rejected: Number(editor.rejected),
+      published: Number(editor.published),
+    }));
+
+    const summary = editors.reduce(
+      (acc, editor) => {
+        acc.totalEditors += 1;
+
+        if (String(editor.status).toLowerCase() === "active") {
+          acc.activeEditors += 1;
+        } else {
+          acc.inactiveEditors += 1;
+        }
+
+        acc.totalReviewed += editor.total_reviewed;
+        acc.totalApproved += editor.approved;
+        acc.totalRejected += editor.rejected;
+
+        return acc;
+      },
+      {
+        totalEditors: 0,
+        activeEditors: 0,
+        inactiveEditors: 0,
+        totalReviewed: 0,
+        totalApproved: 0,
+        totalRejected: 0,
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      summary,
+      editors,
+    });
+  } catch (error) {
+    console.error("FETCH EDITORS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch editors.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - ADD NEW EDITOR
+// =====================================
+app.post("/api/channel-head/editors", async (req, res) => {
+  try {
+    const {
+      full_name,
+      email,
+      mobile,
+      password,
+      joining_date,
+    } = req.body;
+
+    if (
+      typeof full_name !== "string" ||
+      typeof email !== "string" ||
+      typeof mobile !== "string" ||
+      typeof password !== "string" ||
+      !full_name.trim() ||
+      !email.trim() ||
+      !mobile.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill all required fields.",
+      });
+    }
+
+    const cleanName = full_name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanMobile = mobile.trim();
+
+    if (cleanName.length > 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Name must be 100 characters or fewer.",
+      });
+    }
+
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+      cleanEmail.length > 150
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid email address.",
+      });
+    }
+
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid 10-digit mobile number.",
+      });
+    }
+
+    const passwordValid =
+      password.length >= 8 &&
+      /[A-Z]/.test(password) &&
+      /[a-z]/.test(password) &&
+      /[0-9]/.test(password) &&
+      /[^A-Za-z0-9]/.test(password);
+
+    if (!passwordValid) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Password must contain at least 8 characters, uppercase, lowercase, number and special character.",
+      });
+    }
+
+    const cleanJoiningDate =
+      joining_date || new Date().toISOString().slice(0, 10);
+
+    if (
+      typeof cleanJoiningDate !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(cleanJoiningDate) ||
+      Number.isNaN(Date.parse(cleanJoiningDate))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid joining date.",
+      });
+    }
+
+    const existingUser = await pool.query(
+      `SELECT id
+       FROM public.users
+       WHERE LOWER(email) = $1`,
+      [cleanEmail]
+    );
+
+    if (existingUser.rows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "This email is already registered.",
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const result = await pool.query(
+      `INSERT INTO public.users
+        (
+          full_name,
+          email,
+          mobile,
+          password_hash,
+          role,
+          joining_date,
+          account_status
+        )
+       VALUES ($1, $2, $3, $4, 'editor', $5, 'Active')
+       RETURNING
+         id,
+         full_name AS name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         account_status AS status`,
+      [
+        cleanName,
+        cleanEmail,
+        cleanMobile,
+        passwordHash,
+        cleanJoiningDate,
+      ]
+    );
+
+    const editor = result.rows[0];
+
+    return res.status(201).json({
+      success: true,
+      message: "Editor added successfully.",
+      editor: {
+        ...editor,
+        id: Number(editor.id),
+        editorCode: `EDT-${String(editor.id).padStart(3, "0")}`,
+        total_reviewed: 0,
+        approved: 0,
+        rejected: 0,
+        published: 0,
+        avg_review_time: "N/A",
+      },
+    });
+  } catch (error) {
+    console.error("ADD EDITOR ERROR:", error.message);
+
+    if (error.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        message: "This email is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to add editor.",
+    });
+  }
+});
+
+// =====================================
+// CHANNEL HEAD - UPDATE EDITOR STATUS
+// =====================================
+app.patch("/api/channel-head/editors/:id/status", async (req, res) => {
+  try {
+    const editorId = validId(req.params.id);
+    const { status } = req.body;
+
+    if (!editorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid editor ID.",
+      });
+    }
+
+    if (!["Active", "Inactive"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid account status.",
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE public.users
+       SET account_status = $1
+       WHERE id = $2
+         AND LOWER(role) = 'editor'
+       RETURNING
+         id,
+         full_name AS name,
+         email,
+         mobile,
+         role,
+         joining_date,
+         account_status AS status`,
+      [status, editorId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Editor not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Editor ${status.toLowerCase()} successfully.`,
+      editor: result.rows[0],
+    });
+  } catch (error) {
+    console.error("UPDATE EDITOR STATUS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update editor status.",
+    });
+  }
+});
 // =====================================
 // START EM-AXIS SERVER
 // =====================================

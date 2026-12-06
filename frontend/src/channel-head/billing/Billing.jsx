@@ -515,7 +515,6 @@ function Billing() {
       <div className="payment-page">
         <div className="payment-heading">
           <div>
-            <span className="payment-eyebrow">CHANNEL HEAD / FINANCE</span>
             <h1>Billing Management</h1>
             <p>Manage reporter and editor payments, invoices and billing records.</p>
           </div>
