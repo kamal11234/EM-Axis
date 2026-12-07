@@ -1,25 +1,32 @@
 
-import React, { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useRef, useEffect } from "react";
 import "./HeadProfile.css";
 
+const API_BASE_URL = "http://localhost:5000";
+
 function HeadProfile() {
-  const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
+  const [userId, setUserId] = useState(null);
+
   const [profile, setProfile] = useState({
-    fullName: "Neha Patil",
-    email: "neha.patil@emaxis.com",
-    contact: "+91 98765 43210",
-    employeeId: "EMP-001",
-    dob: "1995-04-26",
-    gender: "Female",
-    address: "123 Media Park, Mumbai, Maharashtra - 400001"
+    fullName: "",
+    email: "",
+    contact: "",
+    employeeId: "Not Available",
+    dob: "",
+    gender: "",
+    address: "",
+    role: "Channel Head",
+    accountStatus: "",
+    createdAt: "",
+    lastLogin: "Not Available"
   });
 
   const [formData, setFormData] = useState({ ...profile });
   const [isEditing, setIsEditing] = useState(false);
   const [profileImage, setProfileImage] = useState(null);
+
   const [showPassword, setShowPassword] = useState({
     current: false,
     new: false,
@@ -33,54 +40,280 @@ function HeadProfile() {
   });
 
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
+  // GET USER ID FROM SESSION STORAGE
+  useEffect(() => {
+    try {
+      const user = JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
+
+      const id = user.id || user.user_id || user.userId;
+
+      if (id) {
+        setUserId(id);
+      } else {
+        setMessage("User ID not found. Please login again.");
+        setLoading(false);
+      }
+    } catch (error) {
+      console.error("Session Error:", error);
+      setMessage("Unable to read login details.");
+      setLoading(false);
+    }
+  }, []);
+
+  // FETCH PROFILE FROM DATABASE
+  useEffect(() => {
+    if (!userId) return;
+
+    const fetchProfile = async () => {
+      try {
+        setLoading(true);
+
+        const response = await fetch(
+          `${API_BASE_URL}/api/channel-head/profile/${userId}`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to fetch profile.");
+        }
+
+        const user = data.profile;
+
+        const formattedProfile = {
+          fullName: user.full_name || "",
+          email: user.email || "",
+          contact: user.mobile || "",
+          employeeId: "Not Available",
+          dob: user.date_of_birth
+            ? String(user.date_of_birth).slice(0, 10)
+            : "",
+          gender: user.gender || "",
+          address: user.address || "",
+          role: user.role || "Channel Head",
+          accountStatus: user.account_status || "Not Available",
+          createdAt: user.created_at || "",
+          lastLogin: "Not Available"
+        };
+
+        // SET PROFILE DETAILS
+        setProfile(formattedProfile);
+        setFormData(formattedProfile);
+
+        // SET PROFILE IMAGE FROM DATABASE
+        console.log("Database Profile Image:", user.profile_image);
+        setProfileImage(user.profile_image || null);
+
+      } catch (error) {
+        console.error("Profile Fetch Error:", error);
+        setMessage(error.message || "Unable to load profile.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, [userId]);
+
+  // HANDLE INPUT CHANGES
   const handleChange = (e) => {
     const { name, value } = e.target;
+
     setFormData((prev) => ({
       ...prev,
       [name]: value
     }));
   };
 
-  const handleSave = () => {
-    if (
-      !formData.fullName.trim() ||
-      !formData.email.trim() ||
-      !formData.contact.trim() ||
-      !formData.employeeId.trim() ||
-      !formData.dob ||
-      !formData.gender
-    ) {
-      setMessage("Please fill all required fields.");
+  // SAVE PROFILE TO DATABASE
+  const handleSave = async () => {
+    if (!userId) {
+      setMessage("User ID not found. Please login again.");
       return;
     }
 
-    setProfile({ ...formData });
-    setIsEditing(false);
-    setMessage("Profile details saved successfully.");
+    if (!formData.gender) {
+      setMessage("Please select your gender.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setMessage("");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/channel-head/profile/${userId}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            date_of_birth: formData.dob || null,
+            address: formData.address || "",
+            gender: formData.gender
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update profile.");
+      }
+
+      const user = data.profile;
+
+      const updatedProfile = {
+        ...profile,
+        dob: user.date_of_birth
+          ? String(user.date_of_birth).slice(0, 10)
+          : "",
+        address: user.address || "",
+        gender: user.gender || ""
+      };
+
+      setProfile(updatedProfile);
+      setFormData(updatedProfile);
+      setIsEditing(false);
+      setMessage("Profile details saved successfully.");
+
+    } catch (error) {
+      console.error("Profile Update Error:", error);
+      setMessage(error.message || "Unable to update profile.");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  // CANCEL EDITING
   const handleCancel = () => {
     setFormData({ ...profile });
     setIsEditing(false);
     setMessage("");
   };
 
-  const handlePhotoChange = (e) => {
+  // UPLOAD PROFILE PHOTO
+  const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
 
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setMessage("Please select a valid image file.");
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/jpg",
+      "image/webp"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setMessage("Please select JPG, PNG or WEBP image.");
+      e.target.value = "";
       return;
     }
 
-    const imageUrl = URL.createObjectURL(file);
-    setProfileImage(imageUrl);
-    setMessage("Profile photo updated.");
+    if (file.size > 3 * 1024 * 1024) {
+      setMessage("Image size must be less than 3 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    try {
+      setMessage("Uploading profile photo...");
+
+      const reader = new FileReader();
+
+      reader.onload = async () => {
+        try {
+          const response = await fetch(
+            `${API_BASE_URL}/api/channel-head/profile/${userId}/photo`,
+            {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                profile_image: reader.result
+              })
+            }
+          );
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(
+              data.message || "Photo upload failed."
+            );
+          }
+
+          setProfileImage(data.profile_image);
+          setMessage("Profile photo saved successfully.");
+
+        } catch (error) {
+          console.error("Photo Upload Error:", error);
+          setMessage(error.message || "Unable to upload photo.");
+        } finally {
+          e.target.value = "";
+        }
+      };
+
+      reader.onerror = () => {
+        setMessage("Unable to read image file.");
+        e.target.value = "";
+      };
+
+      reader.readAsDataURL(file);
+
+    } catch (error) {
+      console.error(error);
+      setMessage("Something went wrong.");
+      e.target.value = "";
+    }
   };
 
+  // DELETE PROFILE PHOTO
+  const handleDeletePhoto = async () => {
+    if (!userId || !profileImage) return;
+
+    try {
+      setMessage("Deleting profile photo...");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/channel-head/profile/${userId}/photo`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            profile_image: null
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Photo deletion failed."
+        );
+      }
+
+      setProfileImage(null);
+      setMessage("Profile photo deleted successfully.");
+
+    } catch (error) {
+      console.error("Photo Delete Error:", error);
+      setMessage(error.message || "Unable to delete photo.");
+    }
+  };
+
+  // PASSWORD TOGGLE
   const togglePassword = (field) => {
     setShowPassword((prev) => ({
       ...prev,
@@ -117,15 +350,10 @@ function HeadProfile() {
       return;
     }
 
-    setPasswords({
-      current: "",
-      new: "",
-      confirm: ""
-    });
-
-    setMessage("Password form submitted successfully.");
+    setMessage("Password change API is not connected yet.");
   };
 
+  // PASSWORD FIELD
   const PasswordField = ({ label, name, placeholder }) => (
     <div className="hp-password-field">
       <label>
@@ -155,304 +383,370 @@ function HeadProfile() {
     </div>
   );
 
+  // FORMAT CREATED DATE
+  const formatDate = (dateValue) => {
+    if (!dateValue) return "Not Available";
+
+    const date = new Date(dateValue);
+
+    if (Number.isNaN(date.getTime())) {
+      return "Not Available";
+    }
+
+    return date.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    });
+  };
+
   return (
     <div className="head-profile-page">
 
-
-      {/* Page Heading */}
+      {/* PAGE HEADING */}
       <div className="hp-page-heading">
         <h1>My Profile</h1>
         <p>View and manage your personal account information.</p>
       </div>
 
-      {/* Profile Header */}
-      <section className="hp-profile-header">
-
-        <div className="hp-profile-left">
-          <div className="hp-profile-photo">
-            {profileImage ? (
-              <img src={profileImage} alt="Profile" />
-            ) : (
-              <div className="hp-default-avatar">👩🏻</div>
-            )}
-          </div>
-
-          <div className="hp-profile-details">
-            <h2>{profile.fullName}</h2>
-
-            <span className="hp-role-badge">
-              <span>♟</span> Channel Head
-            </span>
-
-            <div className="hp-profile-meta">
-              <span>✉</span>
-              {profile.email}
-              <i></i>
-              <span>▣</span>
-              {profile.employeeId}
-            </div>
-
-            <div className="hp-account-status">
-              <span className="hp-status-check">✓</span>
-              <strong>Account Status:</strong>
-              <span className="hp-active-badge">Active</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="hp-profile-actions">
-          <button
-            className="hp-edit-top-btn"
-            onClick={() => {
-              setIsEditing(true);
-              setMessage("");
-            }}
-          >
-            ✎ &nbsp; Edit Profile
-          </button>
-
-          <button
-            className="hp-change-photo-btn"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            📷 &nbsp; Change Profile Photo
-          </button>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={handlePhotoChange}
-          />
-        </div>
-      </section>
-
-      {/* Main Content */}
-      <div className="hp-main-grid">
-
-        {/* Personal Information */}
-        <section className="hp-panel hp-personal-panel">
-          <h3 className="hp-panel-title">
-            <span className="hp-title-icon">♟</span>
-            Personal Information
-          </h3>
-
-          <div className="hp-form-grid">
-
-            <div className="hp-form-group">
-              <label>Full Name <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>♙</span>
-                <input
-                  type="text"
-                  name="fullName"
-                  value={formData.fullName}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                />
-              </div>
-            </div>
-
-            <div className="hp-form-group">
-              <label>Email Address <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>✉</span>
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                />
-              </div>
-            </div>
-
-            <div className="hp-form-group">
-              <label>Contact Number <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>☎</span>
-                <input
-                  type="tel"
-                  name="contact"
-                  value={formData.contact}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                />
-              </div>
-            </div>
-
-            <div className="hp-form-group">
-              <label>Employee ID <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>▣</span>
-                <input
-                  type="text"
-                  name="employeeId"
-                  value={formData.employeeId}
-                  disabled
-                />
-              </div>
-            </div>
-
-            <div className="hp-form-group">
-              <label>Date of Birth <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>▦</span>
-                <input
-                  type="date"
-                  name="dob"
-                  value={formData.dob}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                />
-              </div>
-            </div>
-
-            <div className="hp-form-group">
-              <label>Gender <span>*</span></label>
-              <div className="hp-input-wrapper">
-                <span>⚥</span>
-                <select
-                  name="gender"
-                  value={formData.gender}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                >
-                  <option value="Female">Female</option>
-                  <option value="Male">Male</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="hp-form-group hp-address-group">
-              <label>Address</label>
-              <div className="hp-input-wrapper hp-address-wrapper">
-                <span>♧</span>
-                <textarea
-                  name="address"
-                  value={formData.address}
-                  onChange={handleChange}
-                  disabled={!isEditing}
-                  rows="2"
-                />
-              </div>
-            </div>
-
-          </div>
-
-          <div className="hp-form-actions">
-            <button
-              className="hp-edit-btn"
-              onClick={() => {
-                setIsEditing(true);
-                setMessage("");
-              }}
-            >
-              ✎ &nbsp; Edit Profile
-            </button>
-
-            <button
-              className="hp-save-btn"
-              onClick={handleSave}
-              disabled={!isEditing}
-            >
-              ▣ &nbsp; Save Changes
-            </button>
-
-            <button
-              className="hp-cancel-btn"
-              onClick={handleCancel}
-              disabled={!isEditing}
-            >
-              Cancel
-            </button>
-          </div>
-        </section>
-
-        {/* Change Password */}
-        <section className="hp-panel hp-password-panel">
-          <h3 className="hp-panel-title">
-            <span className="hp-title-icon">🔒</span>
-            Change Password
-          </h3>
-
-          <div className="hp-password-form">
-            <PasswordField
-              label="Current Password"
-              name="current"
-              placeholder="Enter current password"
-            />
-
-            <PasswordField
-              label="New Password"
-              name="new"
-              placeholder="Enter new password"
-            />
-
-            <PasswordField
-              label="Confirm New Password"
-              name="confirm"
-              placeholder="Confirm new password"
-            />
-          </div>
-
-          <button
-            className="hp-change-password-btn"
-            onClick={handleChangePassword}
-          >
-            🔒 &nbsp; Change Password
-          </button>
-        </section>
-
-      </div>
-
-      {message && (
+      {loading ? (
         <div className="hp-message">
-          {message}
-          <button onClick={() => setMessage("")}>×</button>
+          Loading profile...
         </div>
+      ) : (
+        <>
+
+          {/* PROFILE HEADER */}
+          <section className="hp-profile-header">
+
+            <div className="hp-profile-left">
+              <div className="hp-profile-photo">
+                {profileImage ? (
+                  <img
+                    src={profileImage}
+                    alt="Profile"
+                    className="hp-profile-image"
+                  />
+                ) : (
+                  <div className="hp-default-avatar">👩🏻</div>
+                )}
+              </div>
+
+              <div className="hp-profile-details">
+                <h2>{profile.fullName || "Channel Head"}</h2>
+
+                <span className="hp-role-badge">
+                  <span>♟</span> {profile.role}
+                </span>
+
+                <div className="hp-profile-meta">
+                  <span>✉</span>
+                  {profile.email}
+                  <i></i>
+                  <span>▣</span>
+                  {profile.employeeId}
+                </div>
+
+                <div className="hp-account-status">
+                  <span className="hp-status-check">✓</span>
+                  <strong>Account Status:</strong>
+
+                  <span className="hp-active-badge">
+                    {profile.accountStatus}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="hp-profile-actions">
+              <button
+                className="hp-edit-top-btn"
+                onClick={() => {
+                  setIsEditing(true);
+                  setMessage("");
+                }}
+              >
+                ✎ &nbsp; Edit Profile
+              </button>
+
+              <button
+                className="hp-change-photo-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                📷 &nbsp; Change Profile Photo
+              </button>
+
+              {profileImage && (
+                <button
+                  type="button"
+                  className="hp-delete-photo-btn"
+                  onClick={handleDeletePhoto}
+                >
+                  🗑 &nbsp; Delete Photo
+                </button>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                onChange={handlePhotoChange}
+              />
+            </div>
+          </section>
+
+          {/* MAIN CONTENT */}
+          <div className="hp-main-grid">
+
+            {/* PERSONAL INFORMATION */}
+            <section className="hp-panel hp-personal-panel">
+
+              <h3 className="hp-panel-title">
+                <span className="hp-title-icon">♟</span>
+                Personal Information
+              </h3>
+
+              <div className="hp-form-grid">
+
+                <div className="hp-form-group">
+                  <label>Full Name <span>*</span></label>
+
+                  <div className="hp-input-wrapper">
+                    <span>♙</span>
+                    <input
+                      type="text"
+                      name="fullName"
+                      value={formData.fullName}
+                      disabled
+                    />
+                  </div>
+                </div>
+
+                <div className="hp-form-group">
+                  <label>Email Address <span>*</span></label>
+
+                  <div className="hp-input-wrapper">
+                    <span>✉</span>
+                    <input
+                      type="email"
+                      name="email"
+                      value={formData.email}
+                      disabled
+                    />
+                  </div>
+                </div>
+
+                <div className="hp-form-group">
+                  <label>Contact Number <span>*</span></label>
+
+                  <div className="hp-input-wrapper">
+                    <span>☎</span>
+                    <input
+                      type="tel"
+                      name="contact"
+                      value={formData.contact}
+                      disabled
+                    />
+                  </div>
+                </div>
+
+                <div className="hp-form-group">
+                  <label>Employee ID</label>
+
+                  <div className="hp-input-wrapper">
+                    <span>▣</span>
+                    <input
+                      type="text"
+                      name="employeeId"
+                      value={formData.employeeId}
+                      disabled
+                    />
+                  </div>
+                </div>
+
+                <div className="hp-form-group">
+                  <label>Date of Birth</label>
+
+                  <div className="hp-input-wrapper">
+                    <span>▦</span>
+                    <input
+                      type="date"
+                      name="dob"
+                      value={formData.dob}
+                      onChange={handleChange}
+                      disabled={!isEditing}
+                    />
+                  </div>
+                </div>
+
+                <div className="hp-form-group">
+                  <label>Gender</label>
+
+                  <div className="hp-input-wrapper">
+                    <span>⚥</span>
+
+                    <select
+                      name="gender"
+                      value={formData.gender}
+                      onChange={handleChange}
+                      disabled={!isEditing}
+                    >
+                      <option value="">Select Gender</option>
+                      <option value="Female">Female</option>
+                      <option value="Male">Male</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="hp-form-group hp-address-group">
+                  <label>Address</label>
+
+                  <div className="hp-input-wrapper hp-address-wrapper">
+                    <span>♧</span>
+
+                    <textarea
+                      name="address"
+                      value={formData.address}
+                      onChange={handleChange}
+                      disabled={!isEditing}
+                      rows="2"
+                    />
+                  </div>
+                </div>
+
+              </div>
+
+              <div className="hp-form-actions">
+
+                <button
+                  className="hp-edit-btn"
+                  onClick={() => {
+                    setIsEditing(true);
+                    setMessage("");
+                  }}
+                >
+                  ✎ &nbsp; Edit Profile
+                </button>
+
+                <button
+                  className="hp-save-btn"
+                  onClick={handleSave}
+                  disabled={!isEditing || saving}
+                >
+                  {saving ? "Saving..." : "▣  Save Changes"}
+                </button>
+
+                <button
+                  className="hp-cancel-btn"
+                  onClick={handleCancel}
+                  disabled={!isEditing || saving}
+                >
+                  Cancel
+                </button>
+
+              </div>
+            </section>
+
+            {/* CHANGE PASSWORD */}
+            <section className="hp-panel hp-password-panel">
+
+              <h3 className="hp-panel-title">
+                <span className="hp-title-icon">🔒</span>
+                Change Password
+              </h3>
+
+              <div className="hp-password-form">
+
+                <PasswordField
+                  label="Current Password"
+                  name="current"
+                  placeholder="Enter current password"
+                />
+
+                <PasswordField
+                  label="New Password"
+                  name="new"
+                  placeholder="Enter new password"
+                />
+
+                <PasswordField
+                  label="Confirm New Password"
+                  name="confirm"
+                  placeholder="Confirm new password"
+                />
+
+              </div>
+
+              <button
+                className="hp-change-password-btn"
+                onClick={handleChangePassword}
+              >
+                🔒 &nbsp; Change Password
+              </button>
+
+            </section>
+
+          </div>
+
+          {/* MESSAGE */}
+          {message && (
+            <div className="hp-message">
+              {message}
+              <button onClick={() => setMessage("")}>×</button>
+            </div>
+          )}
+
+          {/* ACCOUNT INFORMATION */}
+          <section className="hp-account-panel">
+
+            <h3 className="hp-panel-title">
+              <span className="hp-title-icon">ⓘ</span>
+              Account Information
+            </h3>
+
+            <div className="hp-account-info-grid">
+
+              <div className="hp-info-item">
+                <label>User Role</label>
+                <strong>{profile.role}</strong>
+              </div>
+
+              <div className="hp-info-item">
+                <label>Account Status</label>
+
+                <strong className="hp-info-active">
+                  <span>✓</span> {profile.accountStatus}
+                </strong>
+              </div>
+
+              <div className="hp-info-item">
+                <label>Account Created Date</label>
+                <strong>
+                  ▦ &nbsp; {formatDate(profile.createdAt)}
+                </strong>
+              </div>
+
+              <div className="hp-info-item">
+                <label>Last Login</label>
+                <strong>
+                  ◷ &nbsp; {profile.lastLogin}
+                </strong>
+              </div>
+
+              <div className="hp-info-item">
+                <label>Registered Email</label>
+                <strong>
+                  ✉ &nbsp; {profile.email}
+                </strong>
+              </div>
+
+            </div>
+          </section>
+
+        </>
       )}
-
-      {/* Account Information */}
-      <section className="hp-account-panel">
-        <h3 className="hp-panel-title">
-          <span className="hp-title-icon">ⓘ</span>
-          Account Information
-        </h3>
-
-        <div className="hp-account-info-grid">
-
-          <div className="hp-info-item">
-            <label>User Role</label>
-            <strong>Channel Head</strong>
-          </div>
-
-          <div className="hp-info-item">
-            <label>Account Status</label>
-            <strong className="hp-info-active">
-              <span>✓</span> Active
-            </strong>
-          </div>
-
-          <div className="hp-info-item">
-            <label>Account Created Date</label>
-            <strong>▦ &nbsp; 10 Jan 2025</strong>
-          </div>
-
-          <div className="hp-info-item">
-            <label>Last Login</label>
-            <strong>◷ &nbsp; 24 Apr 2026, 11:45 AM</strong>
-          </div>
-
-          <div className="hp-info-item">
-            <label>Registered Email</label>
-            <strong>✉ &nbsp; {profile.email}</strong>
-          </div>
-
-        </div>
-      </section>
 
     </div>
   );

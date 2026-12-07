@@ -13,7 +13,7 @@ const PORT = process.env.PORT || 5000;
 // MIDDLEWARE
 // =====================================
 app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "5mb" }));
 
 // =====================================
 // HELPERS
@@ -3506,6 +3506,195 @@ app.delete("/api/channel-head/editors/:id", async (req, res) => {
     if (client) {
       client.release();
     }
+  }
+});
+
+
+// =====================================
+// CHANNEL HEAD PROFILE API
+// =====================================
+
+// GET CHANNEL HEAD PROFILE
+app.get("/api/channel-head/profile/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid user ID." });
+    }
+
+    const result = await pool.query(
+  `SELECT
+    id,
+    full_name,
+    email,
+    mobile,
+    role,
+    account_status,
+    created_at,
+    joining_date,
+    date_of_birth,
+    address,
+    gender,
+    profile_image
+   FROM users
+   WHERE id = $1
+   AND LOWER(role) = 'channel_head'`,
+  [id]
+);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Channel Head profile not found."
+      });
+    }
+
+    res.status(200).json({
+      message: "Profile fetched successfully.",
+      profile: result.rows[0]
+    });
+  } catch (error) {
+    console.error("Channel Head Profile GET Error:", error);
+    res.status(500).json({
+      message: "Failed to fetch profile."
+    });
+  }
+});
+
+
+// UPDATE CHANNEL HEAD PROFILE
+app.put("/api/channel-head/profile/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { date_of_birth, address, gender } = req.body;
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid user ID." });
+    }
+
+    if (
+      date_of_birth !== null &&
+      date_of_birth !== "" &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)
+    ) {
+      return res.status(400).json({
+        message: "Invalid date of birth format."
+      });
+    }
+
+    if (
+      typeof address !== "string" ||
+      typeof gender !== "string"
+    ) {
+      return res.status(400).json({
+        message: "Address and gender must be valid text."
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE users
+       SET
+         date_of_birth = $1,
+         address = $2,
+         gender = $3
+       WHERE id = $4
+       AND LOWER(role) = 'channel_head'
+       RETURNING
+         id,
+         full_name,
+         email,
+         mobile,
+         role,
+         account_status,
+         created_at,
+         joining_date,
+         date_of_birth,
+         address,
+         gender`,
+      [
+        date_of_birth || null,
+        address.trim(),
+        gender.trim(),
+        id
+      ]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Channel Head profile not found."
+      });
+    }
+
+    res.status(200).json({
+      message: "Profile updated successfully.",
+      profile: result.rows[0]
+    });
+  } catch (error) {
+    console.error("Channel Head Profile UPDATE Error:", error);
+    res.status(500).json({
+      message: "Failed to update profile."
+    });
+  }
+});
+
+
+// =====================================
+// CHANNEL HEAD PROFILE PHOTO API
+// =====================================
+
+app.put("/api/channel-head/profile/:id/photo", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { profile_image } = req.body;
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        message: "Invalid user ID."
+      });
+    }
+
+    // Allow null for deleting the photo
+    if (
+      profile_image !== null &&
+      (
+        typeof profile_image !== "string" ||
+        !/^data:image\/(jpeg|png|webp);base64,/.test(profile_image) ||
+        profile_image.length > 4500000
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid image. Use JPG, PNG or WEBP up to 3 MB."
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE users
+       SET profile_image = $1
+       WHERE id = $2
+       AND LOWER(role) = 'channel_head'
+       RETURNING profile_image`,
+      [profile_image, id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Channel Head not found."
+      });
+    }
+
+    res.status(200).json({
+      message: profile_image
+        ? "Profile photo saved successfully."
+        : "Profile photo deleted successfully.",
+      profile_image: result.rows[0].profile_image
+    });
+
+  } catch (error) {
+    console.error("Profile Photo Error:", error);
+
+    res.status(500).json({
+      message: "Failed to update profile photo."
+    });
   }
 });
 
