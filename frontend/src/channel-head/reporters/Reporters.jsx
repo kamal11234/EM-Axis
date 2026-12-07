@@ -26,6 +26,7 @@ function Reporters() {
 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [showReporterPassword, setShowReporterPassword] = useState(false);
 
   const emptyReporter = {
     name: "",
@@ -38,12 +39,13 @@ function Reporters() {
   const [newReporter, setNewReporter] = useState(emptyReporter);
 
   // =====================================
-  // PASSWORD VALIDATION RULES
+  // PASSWORD VALIDATION
   // =====================================
+
   const passwordRules = [
     {
-      label: "Minimum 8 characters",
-      test: newReporter.password.length >= 8,
+      label: "Exactly 8 characters",
+      test: newReporter.password.length === 8,
     },
     {
       label: "At least one uppercase letter (A-Z)",
@@ -65,9 +67,21 @@ function Reporters() {
 
   const isPasswordValid = passwordRules.every((rule) => rule.test);
 
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+    newReporter.email.trim()
+  );
+
+  const isReporterFormValid =
+    newReporter.name.trim().length > 0 &&
+    isEmailValid &&
+    /^\d{10}$/.test(newReporter.phone.trim()) &&
+    isPasswordValid &&
+    Boolean(newReporter.joined);
+
   // =====================================
-  // FETCH REPORTERS FROM DATABASE
+  // FETCH REPORTERS
   // =====================================
+
   const fetchReporters = async () => {
     try {
       setError("");
@@ -113,8 +127,9 @@ function Reporters() {
   }, []);
 
   // =====================================
-  // AUTO HIDE SUCCESS POPUP
+  // AUTO HIDE SUCCESS MESSAGE
   // =====================================
+
   useEffect(() => {
     if (!successMessage) return;
 
@@ -126,12 +141,13 @@ function Reporters() {
   }, [successMessage]);
 
   // =====================================
-  // FILTER AND SORT REPORTERS
+  // FILTER AND SORT
   // =====================================
-  const filteredReporters = useMemo(() => {
-    let result = reporters.filter((reporter) => {
-      const searchText = search.toLowerCase();
 
+  const filteredReporters = useMemo(() => {
+    const searchText = search.toLowerCase();
+
+    const result = reporters.filter((reporter) => {
       const searchMatch =
         reporter.name.toLowerCase().includes(searchText) ||
         reporter.email.toLowerCase().includes(searchText) ||
@@ -168,12 +184,14 @@ function Reporters() {
   // =====================================
   // PAGINATION
   // =====================================
+
   const totalPages = Math.max(
     1,
     Math.ceil(filteredReporters.length / rowsPerPage)
   );
 
-  const startIndex = (currentPage - 1) * rowsPerPage;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * rowsPerPage;
 
   const visibleReporters = filteredReporters.slice(
     startIndex,
@@ -183,6 +201,7 @@ function Reporters() {
   // =====================================
   // DATABASE STATISTICS
   // =====================================
+
   const totalReporters = reporters.length;
 
   const activeCount = reporters.filter(
@@ -198,9 +217,35 @@ function Reporters() {
     0
   );
 
+  const totalPublishedNews = reporters.reduce(
+    (sum, reporter) => sum + reporter.published,
+    0
+  );
+
+  const totalApprovedNews = reporters.reduce(
+    (sum, reporter) => sum + reporter.approved,
+    0
+  );
+
+  const averageNewsPerReporter =
+    totalReporters > 0
+      ? (totalNewsSubmitted / totalReporters).toFixed(1)
+      : "0.0";
+
+  const mostActiveReporter = useMemo(() => {
+    if (reporters.length === 0) return null;
+
+    return reporters.reduce((mostActive, reporter) => {
+      return reporter.total > mostActive.total
+        ? reporter
+        : mostActive;
+    }, reporters[0]);
+  }, [reporters]);
+
   // =====================================
   // RESET FILTERS
   // =====================================
+
   const resetFilters = () => {
     setSearch("");
     setStatus("All");
@@ -210,18 +255,14 @@ function Reporters() {
   };
 
   // =====================================
-  // ADD NEW REPORTER
+  // ADD REPORTER
   // =====================================
+
   const addReporter = async (e) => {
     e.preventDefault();
 
-    if (!isPasswordValid) {
-      setError("Please fulfill all password requirements.");
-      return;
-    }
-
-    if (!/^\d{10}$/.test(newReporter.phone.trim())) {
-      setError("Please enter a valid 10-digit contact number.");
+    if (!isReporterFormValid) {
+      setError("Please complete all required fields correctly.");
       return;
     }
 
@@ -241,8 +282,7 @@ function Reporters() {
           mobile: newReporter.phone.trim(),
           password: newReporter.password,
           role: "reporter",
-          joining_date:
-            newReporter.joined || new Date().toISOString().slice(0, 10),
+          joining_date: newReporter.joined,
         }),
       });
 
@@ -253,6 +293,7 @@ function Reporters() {
       }
 
       setNewReporter(emptyReporter);
+      setShowReporterPassword(false);
       setShowModal(false);
       setCurrentPage(1);
 
@@ -269,6 +310,7 @@ function Reporters() {
   // =====================================
   // ACTIVATE / DEACTIVATE REPORTER
   // =====================================
+
   const toggleReporterStatus = async (reporter) => {
     const nextStatus =
       reporter.status === "Active" ? "Inactive" : "Active";
@@ -313,6 +355,7 @@ function Reporters() {
   // =====================================
   // DELETE REPORTER
   // =====================================
+
   const deleteReporter = async (reporter) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete reporter "${reporter.name}" (${reporter.reporterCode})?`
@@ -351,8 +394,9 @@ function Reporters() {
   };
 
   // =====================================
-  // VIEW REPORTER PROFILE
+  // VIEW PROFILE
   // =====================================
+
   const viewReporterProfile = (reporter) => {
     setSelectedReporter(reporter);
     setActiveMenu(null);
@@ -362,6 +406,7 @@ function Reporters() {
   // =====================================
   // FORMAT DATE
   // =====================================
+
   const formatDate = (date) => {
     if (!date) return "—";
 
@@ -379,8 +424,10 @@ function Reporters() {
   // =====================================
   // OPEN ADD REPORTER MODAL
   // =====================================
+
   const openAddReporterModal = () => {
     setNewReporter(emptyReporter);
+    setShowReporterPassword(false);
     setError("");
     setSuccessMessage("");
     setShowModal(true);
@@ -389,6 +436,7 @@ function Reporters() {
   return (
     <div className="ch-reporters">
       {/* PAGE HEADER */}
+
       <div className="reporters-page-heading">
         <div>
           <h1>Reporters Management</h1>
@@ -403,7 +451,8 @@ function Reporters() {
         </button>
       </div>
 
-      {/* ERROR MESSAGE */}
+      {/* ERROR */}
+
       {error && (
         <div className="reporter-message reporter-error">
           {error}
@@ -411,6 +460,7 @@ function Reporters() {
       )}
 
       {/* SUCCESS POPUP */}
+
       {successMessage && (
         <div className="reporter-success-popup" role="status">
           <div className="success-popup-icon">✓</div>
@@ -430,7 +480,8 @@ function Reporters() {
         </div>
       )}
 
-      {/* STATISTICS */}
+      {/* STATISTICS CARDS */}
+
       <section className="reporters-stats">
         <div className="reporter-stat-card">
           <div className="reporter-stat-icon blue-icon">👥</div>
@@ -466,6 +517,7 @@ function Reporters() {
       </section>
 
       {/* FILTER PANEL */}
+
       <section className="reporters-filter-panel">
         <div className="reporter-search-box">
           <span>⌕</span>
@@ -537,6 +589,7 @@ function Reporters() {
       </section>
 
       {/* REPORTERS TABLE */}
+
       <section className="reporters-table-panel">
         <div className="reporters-table-scroll">
           <table className="reporters-table">
@@ -597,6 +650,7 @@ function Reporters() {
 
                     <td className="reporter-action-cell">
                       <button
+                        type="button"
                         className="reporter-action-btn"
                         disabled={
                           updatingId === reporter.id ||
@@ -616,48 +670,40 @@ function Reporters() {
                           : "⋮"}
                       </button>
 
-                     {activeMenu === reporter.id && (
-  <div className="reporter-action-menu">
-    <button
-      type="button"
-      className="action-view-btn"
-      onClick={() => {
-        setSelectedReporter(reporter);
-        setShowProfileModal(true);
-        setActiveMenu(null);
-      }}
-    >
-      <span className="action-menu-icon">👤</span>
-      <span>View Profile</span>
-    </button>
+                      {activeMenu === reporter.id && (
+                        <div className="reporter-action-menu">
+                          <button
+                            type="button"
+                            className="action-view-btn"
+                            onClick={() => viewReporterProfile(reporter)}
+                          >
+                            <span className="action-menu-icon">👤</span>
+                            <span>View Profile</span>
+                          </button>
 
-    <button
-      type="button"
-      className="action-status-btn"
-      onClick={() => {
-        toggleReporterStatus(reporter);
-        setActiveMenu(null);
-      }}
-    >
-      <span className="action-menu-icon">⏸</span>
-      <span>
-        {reporter.status === "Active" ? "Deactivate Acc" : "Activate Acc"}
-      </span>
-    </button>
+                          <button
+                            type="button"
+                            className="action-status-btn"
+                            onClick={() => toggleReporterStatus(reporter)}
+                          >
+                            <span className="action-menu-icon">⏸</span>
+                            <span>
+                              {reporter.status === "Active"
+                                ? "Deactivate Acc"
+                                : "Activate Acc"}
+                            </span>
+                          </button>
 
-    <button
-      type="button"
-      className="action-delete-btn"
-      onClick={() => {
-        deleteReporter(reporter);
-        setActiveMenu(null);
-      }}
-    >
-      <span className="action-menu-icon">🗑</span>
-      <span>Delete Acc</span>
-    </button>
-  </div>
-)}
+                          <button
+                            type="button"
+                            className="action-delete-btn"
+                            onClick={() => deleteReporter(reporter)}
+                          >
+                            <span className="action-menu-icon">🗑</span>
+                            <span>Delete Acc</span>
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -673,6 +719,7 @@ function Reporters() {
         </div>
 
         {/* PAGINATION */}
+
         <div className="reporters-pagination">
           <div className="rows-per-page">
             <span>Rows per page:</span>
@@ -702,7 +749,7 @@ function Reporters() {
 
           <div className="pagination-buttons">
             <button
-              disabled={currentPage === 1}
+              disabled={safeCurrentPage === 1}
               onClick={() => setCurrentPage((prev) => prev - 1)}
             >
               ‹ <span>Previous</span>
@@ -711,9 +758,10 @@ function Reporters() {
             {Array.from({ length: totalPages }, (_, i) => i + 1).map(
               (page) => (
                 <button
+                  type="button"
                   key={page}
                   className={
-                    currentPage === page ? "current-page" : ""
+                    safeCurrentPage === page ? "current-page" : ""
                   }
                   onClick={() => setCurrentPage(page)}
                 >
@@ -723,7 +771,7 @@ function Reporters() {
             )}
 
             <button
-              disabled={currentPage === totalPages}
+              disabled={safeCurrentPage === totalPages}
               onClick={() => setCurrentPage((prev) => prev + 1)}
             >
               <span>Next</span> ›
@@ -732,7 +780,67 @@ function Reporters() {
         </div>
       </section>
 
+      {/* PERFORMANCE OVERVIEW */}
+
+      <section className="editor-performance-section">
+        <div className="editor-performance-heading">
+          <div>
+            <h2>Reporter Performance Overview</h2>
+            <p>Overall performance and contribution of reporters.</p>
+          </div>
+        </div>
+
+        <div className="editor-performance-grid">
+          <div className="editor-performance-card">
+            <div className="editor-performance-icon">🏆</div>
+            <div>
+              <p>Most Active Reporter</p>
+              <h3>
+                {loading
+                  ? "..."
+                  : mostActiveReporter
+                    ? mostActiveReporter.name
+                    : "No Reporters"}
+              </h3>
+              <span>
+                {mostActiveReporter
+                  ? `${mostActiveReporter.total} news submitted`
+                  : "No activity available"}
+              </span>
+            </div>
+          </div>
+
+          <div className="editor-performance-card">
+            <div className="editor-performance-icon">✓</div>
+            <div>
+              <p>Total Published News</p>
+              <h3>{loading ? "..." : totalPublishedNews}</h3>
+              <span>Published by all reporters</span>
+            </div>
+          </div>
+
+          <div className="editor-performance-card">
+            <div className="editor-performance-icon">▤</div>
+            <div>
+              <p>Total Approved News</p>
+              <h3>{loading ? "..." : totalApprovedNews}</h3>
+              <span>Approved news submissions</span>
+            </div>
+          </div>
+
+          <div className="editor-performance-card">
+            <div className="editor-performance-icon">📊</div>
+            <div>
+              <p>Average News per Reporter</p>
+              <h3>{loading ? "..." : averageNewsPerReporter}</h3>
+              <span>Average submitted per reporter</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* VIEW REPORTER PROFILE MODAL */}
+
       {showProfileModal && selectedReporter && (
         <div
           className="reporter-profile-overlay"
@@ -848,6 +956,7 @@ function Reporters() {
       )}
 
       {/* ADD REPORTER MODAL */}
+
       {showModal && (
         <div
           className="reporter-modal-overlay"
@@ -872,7 +981,9 @@ function Reporters() {
             </div>
 
             <form onSubmit={addReporter}>
-              <label>Reporter Name</label>
+              <label>
+                Reporter Name <span className="required-star">*</span>
+              </label>
               <input
                 required
                 maxLength={100}
@@ -886,7 +997,9 @@ function Reporters() {
                 placeholder="Enter reporter name"
               />
 
-              <label>Email Address</label>
+              <label>
+                Email Address <span className="required-star">*</span>
+              </label>
               <input
                 required
                 type="email"
@@ -900,7 +1013,9 @@ function Reporters() {
                 placeholder="Enter email address"
               />
 
-              <label>Contact Number</label>
+              <label>
+                Contact Number <span className="required-star">*</span>
+              </label>
               <input
                 required
                 type="tel"
@@ -910,27 +1025,46 @@ function Reporters() {
                 onChange={(e) =>
                   setNewReporter({
                     ...newReporter,
-                    phone: e.target.value.replace(/\D/g, ""),
+                    phone: e.target.value.replace(/\D/g, "").slice(0, 10),
                   })
                 }
                 placeholder="Enter 10-digit contact number"
               />
 
-              <label>Password</label>
-              <input
-                required
-                type="text"
-                autoComplete="new-password"
-                value={newReporter.password}
-                onChange={(e) => {
-                  setNewReporter({
-                    ...newReporter,
-                    password: e.target.value,
-                  });
-                  setError("");
-                }}
-                placeholder="Create a strong password"
-              />
+              <label>
+                Password <span className="required-star">*</span>
+              </label>
+
+              <div className="reporter-password-input-wrap">
+                <input
+                  required
+                  type={showReporterPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={newReporter.password}
+                  onChange={(e) => {
+                    setNewReporter({
+                      ...newReporter,
+                      password: e.target.value.slice(0, 8),
+                    });
+                    setError("");
+                  }}
+                  placeholder="Enter exactly 8 characters"
+                />
+
+                <button
+                  type="button"
+                  className="reporter-password-toggle"
+                  onClick={() =>
+                    setShowReporterPassword((prev) => !prev)
+                  }
+                  aria-label={
+                    showReporterPassword ? "Hide password" : "Show password"
+                  }
+                >
+                  {showReporterPassword ? "Hide" : "Show"}
+                </button>
+              </div>
 
               <div className="reporter-password-rules">
                 <p className="password-rules-heading">
@@ -952,8 +1086,11 @@ function Reporters() {
                 ))}
               </div>
 
-              <label>Date Joined</label>
+              <label>
+                Date Joined <span className="required-star">*</span>
+              </label>
               <input
+                required
                 type="date"
                 value={newReporter.joined}
                 onChange={(e) =>
@@ -977,7 +1114,7 @@ function Reporters() {
                 <button
                   type="submit"
                   className="save-reporter-btn"
-                  disabled={saving || !isPasswordValid}
+                  disabled={saving || !isReporterFormValid}
                 >
                   {saving ? "Adding..." : "Add Reporter"}
                 </button>

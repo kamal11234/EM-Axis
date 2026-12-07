@@ -62,6 +62,35 @@ async function createReporterNotification({
     [reporterId, newsId, title, message, category, type, details]
   );
 }
+// =====================================
+// CHANNEL HEAD NOTIFICATION HELPER
+// =====================================
+
+const createChannelHeadNotification = async ({
+  newsId = null,
+  title,
+  message,
+  category,
+  type = "info",
+  details = message,
+}) => {
+  try {
+    await pool.query(
+      `INSERT INTO public.channel_head_notifications
+        (channel_head_id, news_id, title, message, category, type, details)
+       SELECT
+        id, $1, $2, $3, $4, $5, $6
+       FROM public.users
+       WHERE LOWER(role) = 'channel_head'
+       AND LOWER(COALESCE(account_status, 'active')) = 'active'`,
+      [newsId, title, message, category, type, details]
+    );
+  } catch (error) {
+    console.error("Channel Head notification error:", error);
+  }
+};
+
+
 
 // =====================================
 // EDITOR NOTIFICATION HELPER
@@ -99,6 +128,199 @@ async function createEditorNotificationsForNews({
   }
 }
 
+
+// GET ALL NOTIFICATIONS
+app.get(
+  "/api/notifications/channel-head/:channelHeadId",
+  async (req, res) => {
+    try {
+      const channelHeadId = Number(req.params.channelHeadId);
+
+      if (!Number.isInteger(channelHeadId) || channelHeadId <= 0) {
+        return res.status(400).json({
+          message: "Invalid Channel Head ID",
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT
+          id,
+          channel_head_id,
+          news_id,
+          title,
+          message,
+          category,
+          type,
+          details,
+          is_read,
+          created_at
+         FROM public.channel_head_notifications
+         WHERE channel_head_id = $1
+         ORDER BY created_at DESC`,
+        [channelHeadId]
+      );
+
+      console.log(
+        "CHANNEL HEAD NOTIFICATIONS:",
+        result.rows
+      );
+
+      return res.json(result.rows);
+    } catch (error) {
+      console.error("Get Channel Head notifications error:", error);
+
+      return res.status(500).json({
+        message: "Failed to fetch notifications",
+      });
+    }
+  }
+);
+
+
+// MARK SINGLE NOTIFICATION AS READ / UNREAD
+app.patch(
+  "/api/notifications/channel-head/:channelHeadId/:notificationId",
+  async (req, res) => {
+    try {
+      const channelHeadId = Number(req.params.channelHeadId);
+      const notificationId = Number(req.params.notificationId);
+      const { read } = req.body;
+
+      if (
+        !Number.isInteger(channelHeadId) ||
+        channelHeadId <= 0 ||
+        !Number.isInteger(notificationId) ||
+        notificationId <= 0 ||
+        typeof read !== "boolean"
+      ) {
+        return res.status(400).json({
+          message: "Invalid notification details",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.channel_head_notifications
+         SET is_read = $1
+         WHERE id = $2 AND channel_head_id = $3
+         RETURNING *`,
+        [read, notificationId, channelHeadId]
+      );
+
+      if (result.rowCount === 0) {
+        return res.status(404).json({
+          message: "Notification not found",
+        });
+      }
+
+      res.json({
+        message: "Notification updated successfully",
+        notification: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Update Channel Head notification error:", error);
+      res.status(500).json({
+        message: "Failed to update notification",
+      });
+    }
+  }
+);
+
+
+// MARK ALL NOTIFICATIONS AS READ
+app.patch(
+  "/api/notifications/channel-head/:channelHeadId/:notificationId",
+  async (req, res) => {
+    try {
+      const channelHeadId = Number(req.params.channelHeadId);
+      const notificationId = Number(req.params.notificationId);
+
+      // Support both frontend field names
+      const readStatus = req.body.is_read ?? req.body.read;
+
+      if (
+        !Number.isInteger(channelHeadId) ||
+        channelHeadId <= 0 ||
+        !Number.isInteger(notificationId) ||
+        notificationId <= 0 ||
+        typeof readStatus !== "boolean"
+      ) {
+        return res.status(400).json({
+          message: "Invalid notification details",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.channel_head_notifications
+         SET is_read = $1
+         WHERE id = $2 AND channel_head_id = $3
+         RETURNING *`,
+        [readStatus, notificationId, channelHeadId]
+      );
+
+      if (result.rowCount === 0) {
+        return res.status(404).json({
+          message: "Notification not found",
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: "Notification updated successfully",
+        notification: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Update Channel Head notification error:", error);
+
+      return res.status(500).json({
+        message: "Failed to update notification",
+      });
+    }
+  }
+);
+
+// DELETE SINGLE NOTIFICATION
+app.delete(
+  "/api/notifications/channel-head/:channelHeadId/:notificationId",
+  async (req, res) => {
+    try {
+      const channelHeadId = Number(req.params.channelHeadId);
+      const notificationId = Number(req.params.notificationId);
+
+      if (
+        !Number.isInteger(channelHeadId) ||
+        channelHeadId <= 0 ||
+        !Number.isInteger(notificationId) ||
+        notificationId <= 0
+      ) {
+        return res.status(400).json({
+          message: "Invalid notification details",
+        });
+      }
+
+      const result = await pool.query(
+        `DELETE FROM public.channel_head_notifications
+         WHERE id = $1 AND channel_head_id = $2
+         RETURNING id`,
+        [notificationId, channelHeadId]
+      );
+
+      if (result.rowCount === 0) {
+        return res.status(404).json({
+          message: "Notification not found",
+        });
+      }
+
+      res.json({
+        message: "Notification deleted successfully",
+      });
+    } catch (error) {
+      console.error("Delete Channel Head notification error:", error);
+      res.status(500).json({
+        message: "Failed to delete notification",
+      });
+    }
+  }
+);
 // =====================================
 // HOME ROUTE
 // =====================================
@@ -288,6 +510,28 @@ app.post("/api/auth/register", async (req, res) => {
       ]
     );
 
+        // CHANNEL HEAD NOTIFICATION
+    if (cleanRole === "reporter") {
+      await createChannelHeadNotification({
+        title: "New Reporter Registered",
+        message: `${cleanName} has registered as a new reporter.`,
+        category: "Reporter Updates",
+        type: "info",
+        details: `Reporter: ${cleanName}\nEmail: ${cleanEmail}`,
+      });
+    }
+
+    if (cleanRole === "editor") {
+      await createChannelHeadNotification({
+        title: "New Editor Registered",
+        message: `${cleanName} has registered as a new editor.`,
+        category: "Editor Updates",
+        type: "info",
+        details: `Editor: ${cleanName}\nEmail: ${cleanEmail}`,
+      });
+    }
+
+   
     return res.status(201).json({
       success: true,
       message: "Registration successful!",
@@ -696,13 +940,13 @@ app.post("/api/news", async (req, res) => {
     }
 
     const reporter = await pool.query(
-      `SELECT id
-       FROM public.users
-       WHERE id = $1
-         AND LOWER(role) = 'reporter'
-         AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
-      [reporterID]
-    );
+  `SELECT id, full_name
+   FROM public.users
+   WHERE id = $1
+     AND LOWER(role) = 'reporter'
+     AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
+  [reporterID]
+);
 
     if (reporter.rows.length === 0) {
       return res.status(403).json({
@@ -747,6 +991,18 @@ app.post("/api/news", async (req, res) => {
       type: "info",
       details: `News: ${news.news_slug}\nStatus: ${news.status}`,
     });
+    
+    await createChannelHeadNotification({
+  newsId: news.id,
+  title: "New News Submitted",
+  message: `${reporter.rows[0].full_name} submitted a new news article.`,
+  category: "News Updates",
+  type: "info",
+  details:
+    `News: ${news.news_slug}\n` +
+    `Reporter Name: ${reporter.rows[0].full_name}\n` +
+    `Status: ${news.status}`,
+});
 
     await createReporterNotification({
       reporterId: reporterID,
@@ -758,6 +1014,8 @@ app.post("/api/news", async (req, res) => {
       details:
         "Your news report was submitted successfully. The editorial team can now review it.",
     });
+
+    
 
     return res.status(201).json({
       success: true,
@@ -773,6 +1031,8 @@ app.post("/api/news", async (req, res) => {
     });
   }
 });
+
+
 
 // =====================================
 // FETCH REPORTER NEWS
@@ -932,13 +1192,13 @@ app.patch("/api/news/:id/status", async (req, res) => {
     }
 
     const editorResult = await pool.query(
-      `SELECT id
-       FROM public.users
-       WHERE id = $1
-         AND LOWER(role) = 'editor'
-         AND LOWER(COALESCE(account_status, 'Active')) = 'active'`,
-      [editorID]
-    );
+  `SELECT id, full_name
+   FROM public.users
+   WHERE id = $1
+     AND LOWER(role) = 'editor'
+     AND LOWER(COALESCE(account_status, 'Active')) = 'active'`,
+  [editorID]
+);
 
     if (editorResult.rows.length === 0) {
       return res.status(403).json({
@@ -1054,6 +1314,33 @@ app.patch("/api/news/:id/status", async (req, res) => {
       type: notification.type,
       details: notification.message,
     });
+
+    const reporterNameResult = await client.query(
+  `SELECT full_name
+   FROM public.users
+   WHERE id = $1`,
+  [updatedNews.reporter_id]
+);
+
+const reporterName =
+  reporterNameResult.rows[0]?.full_name || "Unknown Reporter";
+
+const editorName =
+  editorResult.rows[0].full_name || "Unknown Editor";
+
+await createChannelHeadNotification({
+  newsId: updatedNews.id,
+  title: `News ${status}`,
+  message: `"${updatedNews.news_slug}" was ${status.toLowerCase()} by ${editorName}.`,
+  category: "News Updates",
+  type: status === "Rejected" ? "error" : "info",
+  details:
+    `News: ${updatedNews.news_slug}\n` +
+    `Reporter Name: ${reporterName}\n` +
+    `Action By (Editor): ${editorName}\n` +
+    `Updated Status: ${status}\n` +
+    `Editor Remarks: ${reason || "No remarks"}`,
+});
 
     return res.status(200).json({
       success: true,
@@ -2967,6 +3254,13 @@ app.post("/api/channel-head/editors", async (req, res) => {
     );
 
     const editor = result.rows[0];
+    await createChannelHeadNotification({
+  title: "New Editor Added",
+  message: `${editor.name} has been added as a new editor.`,
+  category: "Editor Updates",
+  type: "success",
+  details: `Editor: ${editor.name}\nEmail: ${editor.email}`,
+});
 
     return res.status(201).json({
       success: true,
@@ -3058,6 +3352,163 @@ app.patch("/api/channel-head/editors/:id/status", async (req, res) => {
     });
   }
 });
+
+// =====================================
+// CHANNEL HEAD - PERMANENTLY DELETE EDITOR
+// DELETE EDITOR AND ALL DIRECTLY LINKED DATA
+// =====================================
+app.delete("/api/channel-head/editors/:id", async (req, res) => {
+  let client;
+
+  try {
+    const editorId = validId(req.params.id);
+
+    if (!editorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid editor ID.",
+      });
+    }
+
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    // Verify editor exists and lock the account during deletion
+    const editorResult = await client.query(
+      `SELECT id, full_name
+       FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'editor'
+       FOR UPDATE`,
+      [editorId]
+    );
+
+    if (editorResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+
+      return res.status(404).json({
+        success: false,
+        message: "Editor not found.",
+      });
+    }
+
+    const editor = editorResult.rows[0];
+
+    // Find every table having a foreign key referencing users.id
+    const dependencyResult = await client.query(`
+      SELECT DISTINCT
+        child_ns.nspname AS schema_name,
+        child.relname AS table_name,
+        child_att.attname AS column_name
+
+      FROM pg_constraint fk
+
+      JOIN pg_class child
+        ON child.oid = fk.conrelid
+
+      JOIN pg_namespace child_ns
+        ON child_ns.oid = child.relnamespace
+
+      JOIN LATERAL
+        unnest(fk.conkey) WITH ORDINALITY
+        AS child_key(attnum, ord)
+        ON TRUE
+
+      JOIN LATERAL
+        unnest(fk.confkey) WITH ORDINALITY
+        AS parent_key(attnum, ord)
+        ON parent_key.ord = child_key.ord
+
+      JOIN pg_attribute child_att
+        ON child_att.attrelid = child.oid
+       AND child_att.attnum = child_key.attnum
+
+      JOIN pg_attribute parent_att
+        ON parent_att.attrelid = fk.confrelid
+       AND parent_att.attnum = parent_key.attnum
+
+      WHERE fk.contype = 'f'
+        AND fk.confrelid = 'public.users'::regclass
+        AND parent_att.attname = 'id'
+        AND child.relkind IN ('r', 'p')
+        AND NOT (
+          child_ns.nspname = 'public'
+          AND child.relname = 'users'
+        )
+
+      ORDER BY schema_name, table_name, column_name
+    `);
+
+    let deletedRecords = 0;
+
+    // Delete records associated with this editor
+    for (const dependency of dependencyResult.rows) {
+      const schema = `"${dependency.schema_name.replace(/"/g, '""')}"`;
+      const table = `"${dependency.table_name.replace(/"/g, '""')}"`;
+      const column = `"${dependency.column_name.replace(/"/g, '""')}"`;
+
+      const deleteResult = await client.query(
+        `DELETE FROM ${schema}.${table}
+         WHERE ${column} = $1`,
+        [editorId]
+      );
+
+      deletedRecords += deleteResult.rowCount;
+    }
+
+    // Permanently delete editor account
+    const deleteEditorResult = await client.query(
+      `DELETE FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'editor'
+       RETURNING id, full_name`,
+      [editorId]
+    );
+
+    if (deleteEditorResult.rows.length === 0) {
+      throw new Error("Editor account could not be deleted.");
+    }
+
+    await client.query("COMMIT");
+
+    return res.status(200).json({
+      success: true,
+      message: "Editor account and linked records permanently deleted.",
+      deletedEditor: deleteEditorResult.rows[0],
+      deletedLinkedRecords: deletedRecords,
+    });
+
+  } catch (error) {
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("EDITOR DELETE ROLLBACK ERROR:", rollbackError.message);
+      }
+    }
+
+    console.error("PERMANENT EDITOR DELETE ERROR:", error.message);
+
+    if (error.code === "23503") {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Editor could not be deleted because another database dependency still exists. No records were deleted.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to permanently delete editor.",
+    });
+
+  } finally {
+    if (client) {
+      client.release();
+    }
+  }
+});
+
 // =====================================
 // START EM-AXIS SERVER
 // =====================================
