@@ -3,8 +3,18 @@ const jwt = require("jsonwebtoken");
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcrypt");
-require("dotenv").config();
 
+require("dotenv").config();
+const nodemailer = require("nodemailer");
+const mailTransporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT),
+  secure: false,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS
+  }
+});
 const pool = require("./db");
 
 const app = express();
@@ -3921,8 +3931,6 @@ app.get("/api/channel-head/billing/reporters",
 // GENERATE REPORTER BILLING INVOICE API
 // =====================================
 
-
-
 app.post(
   "/api/channel-head/billing/reporters/generate",
   authenticateToken,
@@ -3967,7 +3975,7 @@ app.post(
       transactionStarted = true;
 
       const reporterResult = await client.query(
-        `SELECT id, full_name
+       `SELECT id, full_name, email
          FROM users
          WHERE id = $1
            AND LOWER(role) = 'reporter'
@@ -4131,8 +4139,43 @@ app.post(
       await client.query("COMMIT");
       transactionStarted = false;
 
+      let emailSent = false;
+
+try {
+  await mailTransporter.sendMail({
+    from: process.env.SMTP_USER,
+    to: reporter.email,
+    subject: `EM-AXIS Reporter Invoice - ${month}`,
+    text: `
+Hello ${reporter.full_name},
+
+Your Reporter invoice has been generated successfully.
+
+Invoice Number: ${invoice.invoice_number}
+Billing Month: ${month}
+Invoice Amount: Rs. ${invoice.total_amount}
+Invoice Status: ${invoice.invoice_status}
+Invoice Date: ${invoice.invoice_date}
+Due Date: ${invoice.due_date}
+
+Please contact the Channel Head if you have any queries.
+
+Regards,
+EM-AXIS Team
+    `
+  });
+
+  emailSent = true;
+
+} catch (emailError) {
+  console.error("Reporter Invoice Email Error:", emailError.message);
+}
+
       return res.status(201).json({
-        message: "Reporter invoice generated successfully.",
+        message: emailSent
+  ? "Reporter invoice generated and email sent successfully."
+  : "Reporter invoice generated, but email could not be sent.",
+email_sent: emailSent,
         reporter: reporter.full_name,
         invoice,
         items: items.map(item => ({
@@ -4578,7 +4621,6 @@ app.get("/api/channel-head/billing/editors",
 // =====================================
 
 
-
 app.post(
   "/api/channel-head/billing/editors/generate",
   authenticateToken,
@@ -4624,7 +4666,7 @@ app.post(
 
       // Check active editor
       const editorResult = await client.query(
-        `SELECT id, full_name, joining_date
+        `SELECT id, full_name, email, joining_date
          FROM users
          WHERE id = $1
            AND LOWER(role) = 'editor'
@@ -4745,8 +4787,43 @@ app.post(
       await client.query("COMMIT");
       transactionStarted = false;
 
+      let emailSent = false;
+
+try {
+  await mailTransporter.sendMail({
+    from: process.env.SMTP_USER,
+    to: editor.email,
+    subject: `EM-AXIS Editor Salary Invoice - ${month}`,
+    text: `
+Hello ${editor.full_name},
+
+Your monthly salary invoice has been generated successfully.
+
+Invoice Number: ${invoice.invoice_number}
+Billing Month: ${month}
+Salary Amount: Rs. ${invoice.total_amount}
+Invoice Status: ${invoice.invoice_status}
+Invoice Date: ${invoice.invoice_date}
+Due Date: ${invoice.due_date}
+
+Please contact the Channel Head if you have any queries.
+
+Regards,
+EM-AXIS Team
+    `
+  });
+
+  emailSent = true;
+
+} catch (emailError) {
+  console.error("Editor Invoice Email Error:", emailError.message);
+}
+
       return res.status(201).json({
-        message: "Editor salary invoice generated successfully.",
+        message: emailSent
+  ? "Editor salary invoice generated and email sent successfully."
+  : "Editor salary invoice generated, but email could not be sent.",
+email_sent: emailSent,
         editor: editor.full_name,
         invoice,
         item: itemResult.rows[0]
@@ -5947,6 +6024,8 @@ cron.schedule("5 0 * * *", async () => {
 }, {
   timezone: "Asia/Kolkata"
 });
+
+
 // =====================================
 // START EM-AXIS SERVER
 // =====================================

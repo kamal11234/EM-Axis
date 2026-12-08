@@ -129,8 +129,12 @@ function Login() {
       }
 
       // Save logged-in user for the current browser tab.
-      sessionStorage.setItem("emAxisUser", JSON.stringify(data.user));
+      const userSession = {
+  ...data.user,
+  token: data.token,
+};
 
+sessionStorage.setItem("emAxisUser", JSON.stringify(userSession));
       // Show success notification before navigating.
       switch (data.user.role) {
         case "reporter":
