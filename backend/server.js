@@ -1,4 +1,5 @@
-
+const cron = require("node-cron");
+const jwt = require("jsonwebtoken");
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcrypt");
@@ -27,6 +28,43 @@ const normalizeRole = (role) =>
 const validId = (value) => {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required.",
+    });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
+    if (error) {
+      return res.status(403).json({
+        success: false,
+        message: "Invalid or expired token.",
+      });
+    }
+
+    req.user = decoded;
+    next();
+  });
+};
+
+const authorizeRoles = (...roles) => {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied.",
+      });
+    }
+
+    next();
+  };
 };
 
 const validEventDate = (value) => {
@@ -668,8 +706,18 @@ app.post("/api/auth/login", async (req, res) => {
       });
     }
 
+    const token = jwt.sign(
+  {
+    id: user.id,
+    role: registeredRole,
+  },
+  process.env.JWT_SECRET,
+  { expiresIn: "1d" }
+);
+
     return res.status(200).json({
       success: true,
+      token,
       message: "Login successful!",
       user: {
         id: user.id,
@@ -694,9 +742,17 @@ app.post("/api/auth/login", async (req, res) => {
 // =====================================
 // USER PROFILE API
 // =====================================
-app.get("/api/users/:id", async (req, res) => {
+app.get("/api/users/:id", 
+  authenticateToken,
+  async (req, res) => {
   try {
     const userId = validId(req.params.id);
+    if (Number(req.params.id) !== req.user.id) {
+  return res.status(403).json({
+    success: false,
+    message: "You can only access your own profile.",
+  });
+}
 
     if (!userId) {
       return res.status(400).json({
@@ -1129,12 +1185,15 @@ app.get("/api/news", async (req, res) => {
 // UPDATE NEWS STATUS / EDITOR FEEDBACK
 // SAVE EDITOR REVIEW HISTORY
 // =====================================
-app.patch("/api/news/:id/status", async (req, res) => {
+app.patch("/api/news/:id/status",
+  authenticateToken,
+  authorizeRoles("editor"),
+  async (req, res) => {
   let client;
 
   try {
     const newsID = validId(req.params.id);
-    const editorID = validId(req.body.editorId);
+    const editorID =  req.user.id;
     const { status } = req.body;
 
     const editorFeedback =
@@ -1212,20 +1271,36 @@ app.patch("/api/news/:id/status", async (req, res) => {
     await client.query("BEGIN");
 
     const result = await client.query(
-      `UPDATE public.news
-       SET status = $1,
-           editor_feedback = $2,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $3
-       RETURNING
-         id,
-         reporter_id,
-         news_slug,
-         status,
-         editor_feedback,
-         updated_at`,
-      [status, cleanFeedback || null, newsID]
-    );
+  `UPDATE public.news
+   SET status = $1,
+       editor_feedback = $2,
+       updated_at = CURRENT_TIMESTAMP,
+
+       approved_at = CASE
+         WHEN $1 = 'Approved'
+         THEN COALESCE(approved_at, CURRENT_TIMESTAMP)
+         ELSE approved_at
+       END,
+
+       published_at = CASE
+         WHEN $1 = 'Published'
+         THEN COALESCE(published_at, CURRENT_TIMESTAMP)
+         ELSE published_at
+       END
+
+   WHERE id = $3
+
+   RETURNING
+     id,
+     reporter_id,
+     news_slug,
+     status,
+     editor_feedback,
+     approved_at,
+     published_at,
+     updated_at`,
+  [status, cleanFeedback || null, newsID]
+);
 
     if (result.rows.length === 0) {
       await client.query("ROLLBACK");
@@ -3698,6 +3773,2180 @@ app.put("/api/channel-head/profile/:id/photo", async (req, res) => {
   }
 });
 
+
+// =====================================
+// REPORTER BILLING SUMMARY API
+// =====================================
+
+
+app.get("/api/channel-head/billing/reporters", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  
+  try {
+    const { month } = req.query;
+
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({
+        message: "Please provide month in YYYY-MM format."
+      });
+    }
+
+    // 1. Reporter list with format-wise billing
+    const reporterResult = await pool.query(
+      `SELECT
+          u.id AS reporter_id,
+          u.full_name,
+          u.email,
+
+          COUNT(n.id)::INTEGER AS total_news,
+
+          COALESCE(SUM(r.rate_amount), 0) AS total_amount
+
+       FROM users u
+
+       LEFT JOIN news n
+          ON n.reporter_id = u.id
+          AND n.status = 'Published'
+          AND n.approved_at IS NOT NULL
+          AND n.published_at IS NOT NULL
+          AND TO_CHAR(n.published_at, 'YYYY-MM') = $1
+
+       LEFT JOIN reporter_format_rates r
+          ON r.news_format = n.news_format
+          AND r.is_active = TRUE
+
+       WHERE LOWER(u.role) = 'reporter'
+         AND LOWER(COALESCE(u.account_status, 'active')) = 'active'
+
+       GROUP BY u.id, u.full_name, u.email
+       ORDER BY u.full_name`,
+      [month]
+    );
+
+    // 2. Format-wise billing details
+    const formatResult = await pool.query(
+      `SELECT
+          n.reporter_id,
+          n.news_format,
+          COUNT(n.id)::INTEGER AS quantity,
+          r.rate_amount,
+          COUNT(n.id) * r.rate_amount AS total_amount
+
+       FROM news n
+
+       INNER JOIN users u
+          ON u.id = n.reporter_id
+
+       INNER JOIN reporter_format_rates r
+          ON r.news_format = n.news_format
+          AND r.is_active = TRUE
+
+       WHERE LOWER(u.role) = 'reporter'
+         AND LOWER(COALESCE(u.account_status, 'active')) = 'active'
+         AND n.status = 'Published'
+         AND n.approved_at IS NOT NULL
+         AND n.published_at IS NOT NULL
+         AND TO_CHAR(n.published_at, 'YYYY-MM') = $1
+
+       GROUP BY n.reporter_id, n.news_format, r.rate_amount
+       ORDER BY n.reporter_id, n.news_format`,
+      [month]
+    );
+
+    // 3. Individual eligible news details
+    const newsResult = await pool.query(
+      `SELECT
+          n.id AS news_id,
+          n.reporter_id,
+          u.full_name AS reporter_name,
+          n.news_slug AS news_title,
+          n.news_format,
+          r.rate_amount,
+          n.status,
+          n.approved_at,
+          n.published_at
+
+       FROM news n
+
+       INNER JOIN users u
+          ON u.id = n.reporter_id
+
+       INNER JOIN reporter_format_rates r
+          ON r.news_format = n.news_format
+          AND r.is_active = TRUE
+
+       WHERE LOWER(u.role) = 'reporter'
+         AND LOWER(COALESCE(u.account_status, 'active')) = 'active'
+         AND n.status = 'Published'
+         AND n.approved_at IS NOT NULL
+         AND n.published_at IS NOT NULL
+         AND TO_CHAR(n.published_at, 'YYYY-MM') = $1
+
+       ORDER BY n.reporter_id, n.published_at DESC`,
+      [month]
+    );
+
+    // 4. Combine all details reporter-wise
+    const reporters = reporterResult.rows.map((reporter) => ({
+      ...reporter,
+
+      format_details: formatResult.rows.filter(
+        (item) => item.reporter_id === reporter.reporter_id
+      ),
+
+      eligible_news: newsResult.rows.filter(
+        (item) => item.reporter_id === reporter.reporter_id
+      )
+    }));
+
+    return res.status(200).json({
+      message: "Reporter billing details fetched successfully.",
+      month,
+      reporters
+    });
+
+  } catch (error) {
+    console.error("Reporter Billing Details Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to fetch reporter billing details."
+    });
+  }
+});
+
+
+// =====================================
+// GENERATE REPORTER BILLING INVOICE API
+// =====================================
+
+
+
+app.post(
+  "/api/channel-head/billing/reporters/generate",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    const client = await pool.connect();
+    let transactionStarted = false;
+
+    try {
+      const { reporter_id, month } = req.body;
+      const channelHeadId = req.user.id;
+
+      if (
+        !Number.isInteger(Number(reporter_id)) ||
+        Number(reporter_id) <= 0 ||
+        !/^\d{4}-\d{2}$/.test(month || "") ||
+        Number(month?.split("-")[1]) < 1 ||
+        Number(month?.split("-")[1]) > 12
+      ) {
+        return res.status(400).json({
+          message: "Valid reporter_id and month (YYYY-MM) are required."
+        });
+      }
+
+      // Verify active Channel Head from database
+      const headResult = await client.query(
+        `SELECT id
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'channel_head'
+           AND LOWER(COALESCE(account_status, 'active')) = 'active'`,
+        [channelHeadId]
+      );
+
+      if (headResult.rows.length === 0) {
+        return res.status(403).json({
+          message: "Active Channel Head not found."
+        });
+      }
+
+      await client.query("BEGIN");
+      transactionStarted = true;
+
+      const reporterResult = await client.query(
+        `SELECT id, full_name
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'reporter'
+           AND LOWER(COALESCE(account_status, 'active')) = 'active'`,
+        [Number(reporter_id)]
+      );
+
+      if (reporterResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+        return res.status(404).json({
+          message: "Active reporter not found."
+        });
+      }
+
+      const reporter = reporterResult.rows[0];
+
+      const newsResult = await client.query(
+        `SELECT
+            n.id AS news_id,
+            n.news_format,
+            r.rate_amount
+         FROM news n
+         INNER JOIN reporter_format_rates r
+            ON r.news_format = n.news_format
+            AND r.is_active = TRUE
+         WHERE n.reporter_id = $1
+           AND n.status = 'Published'
+           AND n.approved_at IS NOT NULL
+           AND n.published_at IS NOT NULL
+           AND TO_CHAR(n.published_at, 'YYYY-MM') = $2
+         ORDER BY n.id`,
+        [Number(reporter_id), month]
+      );
+
+      if (newsResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+        return res.status(400).json({
+          message: "No eligible published news found for this month."
+        });
+      }
+
+      const groupedItems = new Map();
+
+      for (const news of newsResult.rows) {
+        const key = `${news.news_format}_${news.rate_amount}`;
+
+        if (!groupedItems.has(key)) {
+          groupedItems.set(key, {
+            news_format: news.news_format,
+            rate_amount: Number(news.rate_amount),
+            news_ids: [],
+            quantity: 0,
+            item_total: 0
+          });
+        }
+
+        const group = groupedItems.get(key);
+        group.news_ids.push(news.news_id);
+        group.quantity += 1;
+        group.item_total += Number(news.rate_amount);
+      }
+
+      const items = Array.from(groupedItems.values());
+
+      const totalAmount = items.reduce(
+        (sum, item) => sum + item.item_total,
+        0
+      );
+
+      const invoiceResult = await client.query(
+        `INSERT INTO billing_invoices
+          (
+            employee_id,
+            employee_role,
+            billing_month,
+            invoice_category,
+            total_amount,
+            subtotal,
+            invoice_number,
+            invoice_date,
+            due_date,
+            generated_by,
+            invoice_status
+          )
+         VALUES (
+            $1,
+            'reporter',
+            $2,
+            'Reporter',
+            $3,
+            $3,
+            'EMX-' ||
+              EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER ||
+              '-' ||
+              LPAD(nextval('public.billing_invoice_number_seq')::TEXT, 4, '0'),
+            CURRENT_DATE,
+            CURRENT_DATE + 15,
+            $4,
+            'Pending'
+         )
+         RETURNING
+            invoice_id,
+            invoice_number,
+            employee_id,
+            billing_month,
+            invoice_category,
+            invoice_date,
+            subtotal,
+            total_amount,
+            invoice_status,
+            due_date,
+            generated_by,
+            generated_at`,
+        [
+          Number(reporter_id),
+          `${month}-01`,
+          totalAmount,
+          channelHeadId
+        ]
+      );
+
+      const invoice = invoiceResult.rows[0];
+
+      for (const item of items) {
+        const itemResult = await client.query(
+          `INSERT INTO billing_invoice_items
+            (
+              invoice_id,
+              news_id,
+              news_format,
+              rate_amount,
+              quantity,
+              item_total,
+              billing_component
+            )
+           VALUES ($1, NULL, $2, $3, $4, $5, 'Reporter News')
+           RETURNING item_id`,
+          [
+            invoice.invoice_id,
+            item.news_format,
+            item.rate_amount,
+            item.quantity,
+            item.item_total
+          ]
+        );
+
+        const itemId = itemResult.rows[0].item_id;
+
+        for (const newsId of item.news_ids) {
+          await client.query(
+            `INSERT INTO billing_invoice_item_news
+              (item_id, news_id)
+             VALUES ($1, $2)`,
+            [itemId, newsId]
+          );
+        }
+      }
+
+      await client.query("COMMIT");
+      transactionStarted = false;
+
+      return res.status(201).json({
+        message: "Reporter invoice generated successfully.",
+        reporter: reporter.full_name,
+        invoice,
+        items: items.map(item => ({
+          news_format: item.news_format,
+          quantity: item.quantity,
+          rate_amount: item.rate_amount,
+          item_total: item.item_total
+        }))
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await client.query("ROLLBACK");
+      }
+
+      if (error.code === "23505") {
+        return res.status(409).json({
+          message: "Invoice already exists for this reporter and month."
+        });
+      }
+
+      console.error("Reporter Invoice Generation Error:", error);
+
+      return res.status(500).json({
+        message: "Failed to generate reporter invoice."
+      });
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+
+// =====================================
+// REPORTER INVOICE HISTORY API
+// =====================================
+
+
+app.get("/api/channel-head/billing/reporters/:id/invoices", 
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const reporterId = Number(req.params.id);
+
+    if (!Number.isInteger(reporterId) || reporterId <= 0) {
+      return res.status(400).json({
+        message: "Invalid reporter ID."
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT
+          i.invoice_id,
+          i.employee_id AS reporter_id,
+          u.full_name,
+          i.billing_month,
+          i.total_amount,
+          i.invoice_status,
+          i.due_date,
+          i.generated_at
+       FROM billing_invoices i
+       INNER JOIN users u ON u.id = i.employee_id
+       WHERE i.employee_id = $1
+         AND LOWER(i.employee_role) = 'reporter'
+       ORDER BY i.billing_month DESC`,
+      [reporterId]
+    );
+
+    res.status(200).json({
+      reporter_id: reporterId,
+      invoices: result.rows
+    });
+
+  } catch (error) {
+    console.error("Reporter Invoice History Error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch reporter invoice history."
+    });
+  }
+});
+
+
+// =====================================
+// RECORD REPORTER PAYMENT API
+// =====================================
+
+
+app.post(
+  "/api/channel-head/billing/payments",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    const client = await pool.connect();
+    let transactionStarted = false;
+
+    try {
+      const {
+        invoice_id,
+        paid_amount,
+        payment_date,
+        payment_method,
+        transaction_reference
+      } = req.body;
+
+      const recordedBy = req.user.id;
+
+      if (
+        !Number.isInteger(Number(invoice_id)) ||
+        Number(invoice_id) <= 0 ||
+        !Number.isFinite(Number(paid_amount)) ||
+        Number(paid_amount) <= 0 ||
+        !payment_date ||
+        !payment_method
+      ) {
+        return res.status(400).json({
+          message: "Valid invoice, amount, date and payment method are required."
+        });
+      }
+
+      // Verify active Channel Head
+      const headResult = await client.query(
+        `SELECT id
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'channel_head'
+           AND LOWER(COALESCE(account_status, 'active')) = 'active'`,
+        [recordedBy]
+      );
+
+      if (headResult.rows.length === 0) {
+        return res.status(403).json({
+          message: "Active Channel Head not found."
+        });
+      }
+
+      await client.query("BEGIN");
+      transactionStarted = true;
+
+      // Get invoice and lock it
+      const invoiceResult = await client.query(
+        `SELECT
+            invoice_id,
+            employee_id,
+            employee_role,
+            total_amount,
+            invoice_status,
+            due_date,
+            (due_date < CURRENT_DATE) AS is_overdue
+         FROM billing_invoices
+         WHERE invoice_id = $1
+           AND LOWER(employee_role) IN ('reporter', 'editor')
+         FOR UPDATE`,
+        [Number(invoice_id)]
+      );
+
+      if (invoiceResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(404).json({
+          message: "Reporter or Editor invoice not found."
+        });
+      }
+
+      const invoice = invoiceResult.rows[0];
+
+      // Calculate previous payments
+      const paidResult = await client.query(
+        `SELECT COALESCE(SUM(paid_amount), 0) AS total_paid
+         FROM billing_payments
+         WHERE invoice_id = $1`,
+        [Number(invoice_id)]
+      );
+
+      const alreadyPaid = Number(paidResult.rows[0].total_paid);
+      const totalAmount = Number(invoice.total_amount);
+      const amount = Number(paid_amount);
+      const remaining = Number((totalAmount - alreadyPaid).toFixed(2));
+
+      if (remaining <= 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(400).json({
+          message: "This invoice is already fully paid."
+        });
+      }
+
+      if (amount > remaining) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(400).json({
+          message: "Payment amount exceeds remaining invoice amount.",
+          remaining_amount: remaining
+        });
+      }
+
+      // Record payment
+      const paymentResult = await client.query(
+        `INSERT INTO billing_payments
+         (
+           invoice_id,
+           paid_amount,
+           payment_date,
+           payment_method,
+           transaction_reference,
+           recorded_by
+         )
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [
+          Number(invoice_id),
+          amount,
+          payment_date,
+          payment_method,
+          transaction_reference || null,
+          recordedBy
+        ]
+      );
+
+      const newTotalPaid = Number(
+        (alreadyPaid + amount).toFixed(2)
+      );
+
+      const newRemaining = Number(
+        (totalAmount - newTotalPaid).toFixed(2)
+      );
+
+      // Determine invoice status
+      let newStatus;
+
+      if (newRemaining <= 0) {
+        newStatus = "Paid";
+      } else if (invoice.is_overdue) {
+        newStatus = "Overdue";
+      } else {
+        newStatus = "Pending";
+      }
+
+      await client.query(
+        `UPDATE billing_invoices
+         SET invoice_status = $1
+         WHERE invoice_id = $2`,
+        [newStatus, Number(invoice_id)]
+      );
+
+      await client.query("COMMIT");
+      transactionStarted = false;
+
+      return res.status(201).json({
+        message: "Payment recorded successfully.",
+        employee_role: invoice.employee_role,
+        employee_id: invoice.employee_id,
+        payment: paymentResult.rows[0],
+        total_amount: totalAmount,
+        total_paid: newTotalPaid,
+        remaining_amount: newRemaining,
+        due_date: invoice.due_date,
+        invoice_status: newStatus
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await client.query("ROLLBACK");
+      }
+
+      console.error("Billing Payment Error:", error);
+
+      return res.status(500).json({
+        message: "Failed to record payment."
+      });
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+// =====================================
+// REPORTER PAYMENT HISTORY API
+// =====================================
+
+app.get("/api/channel-head/billing/reporters/:id/payments", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const reporterId = Number(req.params.id);
+
+    if (!Number.isInteger(reporterId) || reporterId <= 0) {
+      return res.status(400).json({
+        message: "Invalid reporter ID."
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT
+          p.payment_id,
+          p.invoice_id,
+          u.full_name AS reporter_name,
+          i.billing_month,
+          p.paid_amount,
+          p.payment_date,
+          p.payment_method,
+          p.transaction_reference,
+          p.created_at
+       FROM billing_payments p
+       INNER JOIN billing_invoices i
+          ON i.invoice_id = p.invoice_id
+       INNER JOIN users u
+          ON u.id = i.employee_id
+       WHERE i.employee_id = $1
+         AND LOWER(i.employee_role) = 'reporter'
+       ORDER BY p.payment_date DESC, p.payment_id DESC`,
+      [reporterId]
+    );
+
+    res.status(200).json({
+      reporter_id: reporterId,
+      payments: result.rows
+    });
+
+  } catch (error) {
+    console.error("Reporter Payment History Error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch reporter payment history."
+    });
+  }
+});
+
+  
+// =====================================
+// EDITOR SALARY SUMMARY API
+// =====================================
+
+
+app.get("/api/channel-head/billing/editors", 
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const { month } = req.query;
+
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({
+        message: "Please provide month in YYYY-MM format."
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT
+          u.id AS editor_id,
+          u.full_name,
+          u.email,
+          u.joining_date,
+          u.account_status,
+
+          CASE
+            WHEN u.joining_date IS NOT NULL
+             AND (u.joining_date + INTERVAL '1 month')::date
+                 <= (
+                   TO_DATE($1 || '-01', 'YYYY-MM-DD')
+                   + INTERVAL '1 month - 1 day'
+                 )::date
+            THEN TRUE
+            ELSE FALSE
+          END AS salary_eligible,
+
+          CASE
+            WHEN u.joining_date IS NOT NULL
+             AND (u.joining_date + INTERVAL '1 month')::date
+                 <= (
+                   TO_DATE($1 || '-01', 'YYYY-MM-DD')
+                   + INTERVAL '1 month - 1 day'
+                 )::date
+            THEN 30000
+            ELSE 0
+          END AS salary_amount,
+
+          (
+            SELECT i.invoice_id
+            FROM billing_invoices i
+            WHERE i.employee_id = u.id
+              AND LOWER(i.employee_role) = 'editor'
+              AND i.invoice_category = 'Editor Salary'
+              AND TO_CHAR(i.billing_month, 'YYYY-MM') = $1
+            LIMIT 1
+          ) AS invoice_id,
+
+          (
+            SELECT i.invoice_number
+            FROM billing_invoices i
+            WHERE i.employee_id = u.id
+              AND LOWER(i.employee_role) = 'editor'
+              AND i.invoice_category = 'Editor Salary'
+              AND TO_CHAR(i.billing_month, 'YYYY-MM') = $1
+            LIMIT 1
+          ) AS invoice_number,
+
+          (
+            SELECT i.invoice_status
+            FROM billing_invoices i
+            WHERE i.employee_id = u.id
+              AND LOWER(i.employee_role) = 'editor'
+              AND i.invoice_category = 'Editor Salary'
+              AND TO_CHAR(i.billing_month, 'YYYY-MM') = $1
+            LIMIT 1
+          ) AS invoice_status
+
+       FROM users u
+
+       WHERE LOWER(u.role) = 'editor'
+         AND LOWER(COALESCE(u.account_status, 'active')) = 'active'
+
+       ORDER BY u.full_name`,
+      [month]
+    );
+
+    return res.status(200).json({
+      message: "Editor billing details fetched successfully.",
+      month,
+      monthly_salary: 30000,
+      editors: result.rows
+    });
+
+  } catch (error) {
+    console.error("Editor Billing Details Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to fetch editor billing details."
+    });
+  }
+});
+ 
+
+// =====================================
+// GENERATE EDITOR SALARY INVOICE API
+// =====================================
+
+
+
+app.post(
+  "/api/channel-head/billing/editors/generate",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    const client = await pool.connect();
+    let transactionStarted = false;
+
+    try {
+      const { editor_id, month } = req.body;
+      const channelHeadId = req.user.id;
+
+      if (
+        !Number.isInteger(Number(editor_id)) ||
+        Number(editor_id) <= 0 ||
+        !/^\d{4}-\d{2}$/.test(month || "") ||
+        Number(month?.split("-")[1]) < 1 ||
+        Number(month?.split("-")[1]) > 12
+      ) {
+        return res.status(400).json({
+          message: "Valid editor_id and month (YYYY-MM) are required."
+        });
+      }
+
+      // Verify active Channel Head
+      const headResult = await client.query(
+        `SELECT id
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'channel_head'
+           AND LOWER(COALESCE(account_status, 'active')) = 'active'`,
+        [channelHeadId]
+      );
+
+      if (headResult.rows.length === 0) {
+        return res.status(403).json({
+          message: "Active Channel Head not found."
+        });
+      }
+
+      await client.query("BEGIN");
+      transactionStarted = true;
+
+      // Check active editor
+      const editorResult = await client.query(
+        `SELECT id, full_name, joining_date
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'editor'
+           AND LOWER(COALESCE(account_status, 'active')) = 'active'
+         FOR UPDATE`,
+        [Number(editor_id)]
+      );
+
+      if (editorResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(404).json({
+          message: "Active editor not found."
+        });
+      }
+
+      const editor = editorResult.rows[0];
+
+      // Check one-month service eligibility
+      const eligibilityResult = await client.query(
+        `SELECT
+            ($2::date + INTERVAL '1 month')::date <=
+            (TO_DATE($1 || '-01', 'YYYY-MM-DD')
+              + INTERVAL '1 month - 1 day')::date
+            AS eligible`,
+        [month, editor.joining_date]
+      );
+
+      if (!eligibilityResult.rows[0].eligible) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(400).json({
+          message: "Editor has not completed one month of service for this billing month."
+        });
+      }
+
+      // Create editor salary invoice
+      const invoiceResult = await client.query(
+        `INSERT INTO billing_invoices
+         (
+           employee_id,
+           employee_role,
+           billing_month,
+           invoice_category,
+           total_amount,
+           subtotal,
+           invoice_number,
+           invoice_date,
+           due_date,
+           generated_by,
+           invoice_status
+         )
+         VALUES (
+           $1,
+           'editor',
+           $2,
+           'Editor Salary',
+           30000,
+           30000,
+           'EMX-' ||
+             EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER ||
+             '-' ||
+             LPAD(nextval('public.billing_invoice_number_seq')::TEXT, 4, '0'),
+           CURRENT_DATE,
+           CURRENT_DATE + 15,
+           $3,
+           'Pending'
+         )
+         RETURNING
+           invoice_id,
+           invoice_number,
+           employee_id,
+           billing_month,
+           invoice_category,
+           invoice_date,
+           subtotal,
+           total_amount,
+           invoice_status,
+           due_date,
+           generated_by,
+           generated_at`,
+        [
+          Number(editor_id),
+          `${month}-01`,
+          channelHeadId
+        ]
+      );
+
+      const invoice = invoiceResult.rows[0];
+
+      // Add fixed monthly salary item
+      const itemResult = await client.query(
+        `INSERT INTO billing_invoice_items
+         (
+           invoice_id,
+           news_id,
+           news_format,
+           rate_amount,
+           quantity,
+           item_total,
+           billing_component
+         )
+         VALUES ($1, NULL, NULL, 30000, 1, 30000, 'Fixed Monthly Salary')
+         RETURNING
+           item_id,
+           invoice_id,
+           news_id,
+           news_format,
+           rate_amount,
+           quantity,
+           item_total,
+           billing_component`,
+        [invoice.invoice_id]
+      );
+
+      await client.query("COMMIT");
+      transactionStarted = false;
+
+      return res.status(201).json({
+        message: "Editor salary invoice generated successfully.",
+        editor: editor.full_name,
+        invoice,
+        item: itemResult.rows[0]
+      });
+
+    } catch (error) {
+      if (transactionStarted) {
+        await client.query("ROLLBACK");
+      }
+
+      if (error.code === "23505") {
+        return res.status(409).json({
+          message: "Invoice already exists for this editor and month."
+        });
+      }
+
+      console.error("Editor Invoice Generation Error:", error);
+
+      return res.status(500).json({
+        message: "Failed to generate editor salary invoice."
+      });
+
+    } finally {
+      client.release();
+    }
+  }
+);
+
+
+// =====================================
+// EDITOR INVOICE HISTORY API
+// =====================================
+
+app.get("/api/channel-head/billing/editors/:id/invoices", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const editorId = Number(req.params.id);
+
+    if (!Number.isInteger(editorId) || editorId <= 0) {
+      return res.status(400).json({
+        message: "Invalid editor ID."
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT
+          i.invoice_id,
+          i.employee_id AS editor_id,
+          u.full_name,
+          i.billing_month,
+          i.invoice_category,
+          i.total_amount,
+          i.invoice_status,
+          i.due_date,
+          i.generated_at
+       FROM billing_invoices i
+       INNER JOIN users u ON u.id = i.employee_id
+       WHERE i.employee_id = $1
+         AND LOWER(i.employee_role) = 'editor'
+       ORDER BY i.billing_month DESC`,
+      [editorId]
+    );
+
+    res.status(200).json({
+      editor_id: editorId,
+      invoices: result.rows
+    });
+
+  } catch (error) {
+    console.error("Editor Invoice History Error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch editor invoice history."
+    });
+  }
+});
+
+
+app.get("/api/channel-head/billing/editors/:id/payments", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const editorId = Number(req.params.id);
+
+    if (!Number.isInteger(editorId) || editorId <= 0) {
+      return res.status(400).json({
+        message: "Invalid editor ID."
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT
+          p.payment_id,
+          i.invoice_id,
+          i.employee_id AS editor_id,
+          u.full_name,
+          i.billing_month,
+          p.paid_amount,
+          p.payment_date,
+          p.payment_method,
+          p.transaction_reference,
+          p.created_at
+       FROM billing_payments p
+       INNER JOIN billing_invoices i
+         ON i.invoice_id = p.invoice_id
+       INNER JOIN users u
+         ON u.id = i.employee_id
+       WHERE i.employee_id = $1
+         AND LOWER(i.employee_role) = 'editor'
+       ORDER BY p.payment_date DESC, p.payment_id DESC`,
+      [editorId]
+    );
+
+    res.status(200).json({
+      editor_id: editorId,
+      payments: result.rows
+    });
+
+  } catch (error) {
+    console.error("Editor Payment History Error:", error);
+
+    res.status(500).json({
+      message: "Failed to fetch editor payment history."
+    });
+  }
+});
+
+
+// =====================================
+// AUTOMATIC OVERDUE INVOICE UPDATE
+// =====================================
+
+app.put("/api/channel-head/billing/update-overdue", 
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const result = await pool.query(
+      `UPDATE billing_invoices i
+       SET invoice_status = 'Overdue'
+       WHERE i.due_date < CURRENT_DATE
+         AND i.invoice_status IN ('Pending', 'Overdue')
+         AND i.total_amount > (
+           SELECT COALESCE(SUM(p.paid_amount), 0)
+           FROM billing_payments p
+           WHERE p.invoice_id = i.invoice_id
+         )
+       RETURNING
+         i.invoice_id,
+         i.invoice_number,
+         i.employee_id,
+         i.employee_role,
+         i.total_amount,
+         i.due_date,
+         i.invoice_status`
+    );
+
+    return res.status(200).json({
+      message: "Overdue invoice status updated successfully.",
+      updated_count: result.rowCount,
+      invoices: result.rows
+    });
+
+  } catch (error) {
+    console.error("Overdue Invoice Update Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to update overdue invoices."
+    });
+  }
+});
+
+
+// =====================================
+// CHANNEL HEAD - BILLING SUMMARY
+// =====================================
+
+app.get("/api/channel-head/billing/summary", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const { month } = req.query;
+
+    let query = `
+      SELECT
+        COUNT(*)::INTEGER AS total_invoices,
+
+        COALESCE(SUM(i.total_amount), 0) AS total_amount,
+
+        COALESCE(SUM(
+          LEAST(i.total_amount, COALESCE(p.paid_amount, 0))
+        ), 0) AS paid_amount,
+
+        COALESCE(SUM(
+          GREATEST(i.total_amount - COALESCE(p.paid_amount, 0), 0)
+        ), 0) AS remaining_amount,
+
+        COUNT(*) FILTER (
+          WHERE i.invoice_status = 'Paid'
+        )::INTEGER AS paid_invoices,
+
+        COUNT(*) FILTER (
+          WHERE i.invoice_status = 'Pending'
+        )::INTEGER AS pending_invoices,
+
+        COUNT(*) FILTER (
+          WHERE i.invoice_status = 'Overdue'
+        )::INTEGER AS overdue_invoices,
+
+        COALESCE(SUM(
+          CASE
+            WHEN i.invoice_status = 'Pending'
+            THEN GREATEST(i.total_amount - COALESCE(p.paid_amount, 0), 0)
+            ELSE 0
+          END
+        ), 0) AS pending_amount,
+
+        COALESCE(SUM(
+          CASE
+            WHEN i.invoice_status = 'Overdue'
+            THEN GREATEST(i.total_amount - COALESCE(p.paid_amount, 0), 0)
+            ELSE 0
+          END
+        ), 0) AS overdue_amount
+
+      FROM billing_invoices i
+
+      LEFT JOIN (
+        SELECT
+          invoice_id,
+          SUM(paid_amount) AS paid_amount
+        FROM billing_payments
+        GROUP BY invoice_id
+      ) p ON p.invoice_id = i.invoice_id
+
+      WHERE 1 = 1
+    `;
+
+    const values = [];
+
+    if (month) {
+      if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  return res.status(400).json({
+    message: "Invalid month format. Use YYYY-MM."
+  });
+}
+
+      values.push(month);
+
+      query += `
+        AND TO_CHAR(i.billing_month, 'YYYY-MM') = $${values.length}
+      `;
+    }
+
+    const result = await pool.query(query, values);
+
+    return res.status(200).json({
+      message: "Billing summary fetched successfully.",
+      month: month || "All Months",
+      summary: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("Billing Summary Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to fetch billing summary."
+    });
+  }
+});
+
+
+// =====================================
+// CHANNEL HEAD - ALL INVOICES
+// =====================================
+
+app.get("/api/channel-head/billing/invoices", 
+   authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const { month, status, role } = req.query;
+    console.log("BILLING MONTH RECEIVED:", JSON.stringify(month));
+
+    let query = `
+      SELECT
+        i.invoice_id,
+        i.invoice_number,
+        i.employee_id,
+        i.employee_role,
+        u.full_name AS employee_name,
+        u.email AS employee_email,
+        i.billing_month,
+        i.invoice_category,
+        i.invoice_date,
+        i.due_date,
+        i.subtotal,
+        i.total_amount,
+        i.invoice_status,
+
+        COALESCE(p.paid_amount, 0) AS paid_amount,
+
+        GREATEST(
+          i.total_amount - COALESCE(p.paid_amount, 0),
+          0
+        ) AS remaining_amount,
+
+        i.generated_at
+
+      FROM billing_invoices i
+
+      LEFT JOIN users u
+        ON u.id = i.employee_id
+
+      LEFT JOIN (
+        SELECT
+          invoice_id,
+          SUM(paid_amount) AS paid_amount
+        FROM billing_payments
+        GROUP BY invoice_id
+      ) p
+        ON p.invoice_id = i.invoice_id
+
+      WHERE 1 = 1
+    `;
+
+    const values = [];
+
+    if (month) {
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)) {
+        return res.status(400).json({
+          message: "Invalid month format. Use YYYY-MM."
+        });
+      }
+
+      values.push(month);
+      query += `
+        AND TO_CHAR(i.billing_month, 'YYYY-MM') = $${values.length}
+      `;
+    }
+
+    if (status) {
+      const allowedStatuses = ["Pending", "Paid", "Overdue"];
+
+      if (!allowedStatuses.includes(status)) {
+        return res.status(400).json({
+          message: "Invalid invoice status."
+        });
+      }
+
+      values.push(status);
+      query += ` AND i.invoice_status = $${values.length}`;
+    }
+
+    if (role) {
+      const normalizedRole = role.toLowerCase();
+
+      if (!["reporter", "editor"].includes(normalizedRole)) {
+        return res.status(400).json({
+          message: "Invalid employee role."
+        });
+      }
+
+      values.push(normalizedRole);
+      query += ` AND LOWER(i.employee_role) = $${values.length}`;
+    }
+
+    query += `
+      ORDER BY i.generated_at DESC, i.invoice_id DESC
+    `;
+
+    const result = await pool.query(query, values);
+
+    return res.status(200).json({
+      message: "All invoices fetched successfully.",
+      total_invoices: result.rowCount,
+      invoices: result.rows
+    });
+
+  } catch (error) {
+    console.error("All Invoices Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to fetch invoices."
+    });
+  }
+});
+
+
+// =====================================
+// CHANNEL HEAD - SINGLE INVOICE DETAILS
+// =====================================
+
+app.get("/api/channel-head/billing/invoices/:invoiceId", 
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  try {
+    const invoiceId = Number(req.params.invoiceId);
+
+    if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+      return res.status(400).json({
+        message: "Invalid invoice ID."
+      });
+    }
+
+    // 1. Fetch invoice and employee details
+    const invoiceResult = await pool.query(
+      `SELECT
+          i.invoice_id,
+          i.invoice_number,
+          i.employee_id,
+          i.employee_role,
+          u.full_name AS employee_name,
+          u.email AS employee_email,
+          u.mobile AS employee_mobile,
+          i.billing_month,
+          i.invoice_category,
+          i.invoice_date,
+          i.due_date,
+          i.subtotal,
+          i.total_amount,
+          i.invoice_status,
+          i.generated_at,
+          i.generated_by
+
+       FROM billing_invoices i
+
+       LEFT JOIN users u
+          ON u.id = i.employee_id
+
+       WHERE i.invoice_id = $1`,
+      [invoiceId]
+    );
+
+    if (invoiceResult.rows.length === 0) {
+      return res.status(404).json({
+        message: "Invoice not found."
+      });
+    }
+
+    const invoice = invoiceResult.rows[0];
+
+    // 2. Fetch invoice items
+    const itemsResult = await pool.query(
+      `SELECT
+          bi.item_id,
+          bi.news_id,
+          bi.news_format,
+          bi.billing_component,
+          bi.rate_amount,
+          bi.quantity,
+          bi.item_total
+       FROM billing_invoice_items bi
+       WHERE bi.invoice_id = $1
+       ORDER BY bi.item_id`,
+      [invoiceId]
+    );
+
+    // 3. Fetch individual news linked to invoice items
+    const newsResult = await pool.query(
+      `SELECT
+          bin.item_id,
+          n.id AS news_id,
+          n.news_slug,
+          n.news_format,
+          n.location,
+          n.event_date,
+          n.status,
+          n.approved_at,
+          n.published_at
+       FROM billing_invoice_item_news bin
+       INNER JOIN billing_invoice_items bi
+          ON bi.item_id = bin.item_id
+       INNER JOIN news n
+          ON n.id = bin.news_id
+       WHERE bi.invoice_id = $1
+       ORDER BY bin.item_id, n.id`,
+      [invoiceId]
+    );
+
+    // 4. Fetch payment history
+    const paymentsResult = await pool.query(
+      `SELECT
+          p.payment_id,
+          p.paid_amount,
+          p.payment_date,
+          p.payment_method,
+          p.transaction_reference,
+          p.recorded_by,
+          u.full_name AS recorded_by_name,
+          p.created_at
+       FROM billing_payments p
+       LEFT JOIN users u
+          ON u.id = p.recorded_by
+       WHERE p.invoice_id = $1
+       ORDER BY p.payment_date DESC, p.payment_id DESC`,
+      [invoiceId]
+    );
+
+    // 5. Calculate paid and remaining amount
+    const paidAmount = paymentsResult.rows.reduce(
+      (total, payment) => total + Number(payment.paid_amount || 0),
+      0
+    );
+
+    const totalAmount = Number(invoice.total_amount || 0);
+
+    const remainingAmount = Math.max(
+      totalAmount - paidAmount,
+      0
+    );
+
+    // 6. Attach news to respective invoice items
+    const items = itemsResult.rows.map((item) => ({
+      ...item,
+      news_details: newsResult.rows.filter(
+        (news) => news.item_id === item.item_id
+      )
+    }));
+
+    return res.status(200).json({
+      message: "Invoice details fetched successfully.",
+
+      invoice: {
+        ...invoice,
+        paid_amount: paidAmount.toFixed(2),
+        remaining_amount: remainingAmount.toFixed(2)
+      },
+
+      items,
+      payments: paymentsResult.rows
+    });
+
+  } catch (error) {
+    console.error("Single Invoice Details Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to fetch invoice details."
+    });
+  }
+});
+
+
+ // =====================================
+ // CHANNEL HEAD - GENERATE ALL INVOICES
+ // =====================================
+
+app.post("/api/channel-head/billing/generate-all", 
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+  const client = await pool.connect();
+  let transactionStarted = false;
+
+  try {
+    const { month, generated_by } = req.body;
+
+    if (
+      !/^\d{4}-\d{2}$/.test(month || "") ||
+      Number(month.split("-")[1]) < 1 ||
+      Number(month.split("-")[1]) > 12
+    ) {
+      return res.status(400).json({
+        message: "Valid month in YYYY-MM format is required."
+      });
+    }
+
+    let channelHeadId = null;
+
+    if (generated_by !== undefined && generated_by !== null) {
+      if (
+        !Number.isInteger(Number(generated_by)) ||
+        Number(generated_by) <= 0
+      ) {
+        return res.status(400).json({
+          message: "Invalid generated_by."
+        });
+      }
+
+      const headResult = await client.query(
+        `SELECT id
+         FROM users
+         WHERE id = $1
+           AND LOWER(role) = 'channel_head'`,
+        [Number(generated_by)]
+      );
+
+      if (headResult.rows.length === 0) {
+        return res.status(403).json({
+          message: "Invalid Channel Head."
+        });
+      }
+
+      channelHeadId = Number(generated_by);
+    }
+
+    await client.query("BEGIN");
+    transactionStarted = true;
+
+    const generatedInvoices = [];
+    const skippedInvoices = [];
+
+    // =====================================
+    // 1. GENERATE REPORTER INVOICES
+    // =====================================
+
+    const reportersResult = await client.query(
+      `SELECT id, full_name
+       FROM users
+       WHERE LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'active')) = 'active'
+       ORDER BY id`
+    );
+
+    for (const reporter of reportersResult.rows) {
+
+      const newsResult = await client.query(
+        `SELECT
+            n.id AS news_id,
+            n.news_format,
+            r.rate_amount
+         FROM news n
+         INNER JOIN reporter_format_rates r
+            ON r.news_format = n.news_format
+            AND r.is_active = TRUE
+         WHERE n.reporter_id = $1
+           AND n.status = 'Published'
+           AND n.approved_at IS NOT NULL
+           AND n.published_at IS NOT NULL
+           AND TO_CHAR(n.published_at, 'YYYY-MM') = $2
+         ORDER BY n.id`,
+        [reporter.id, month]
+      );
+
+      if (newsResult.rows.length === 0) {
+        skippedInvoices.push({
+          employee_id: reporter.id,
+          employee_name: reporter.full_name,
+          employee_role: "reporter",
+          reason: "No eligible published news."
+        });
+
+        continue;
+      }
+
+      // Group news format-wise
+      const groupedItems = new Map();
+
+      for (const news of newsResult.rows) {
+        const key = `${news.news_format}_${news.rate_amount}`;
+
+        if (!groupedItems.has(key)) {
+          groupedItems.set(key, {
+            news_format: news.news_format,
+            rate_amount: Number(news.rate_amount),
+            news_ids: [],
+            quantity: 0,
+            item_total: 0
+          });
+        }
+
+        const item = groupedItems.get(key);
+
+        item.news_ids.push(news.news_id);
+        item.quantity += 1;
+        item.item_total += Number(news.rate_amount);
+      }
+
+      const items = Array.from(groupedItems.values());
+
+      const totalAmount = items.reduce(
+        (sum, item) => sum + item.item_total,
+        0
+      );
+
+      // Create reporter invoice
+      const invoiceResult = await client.query(
+        `INSERT INTO billing_invoices
+          (
+            employee_id,
+            employee_role,
+            billing_month,
+            invoice_category,
+            total_amount,
+            subtotal,
+            invoice_number,
+            invoice_date,
+            due_date,
+            generated_by,
+            invoice_status
+          )
+         VALUES (
+            $1,
+            'reporter',
+            $2,
+            'Reporter',
+            $3,
+            $3,
+            'EMX-' ||
+              EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER ||
+              '-' ||
+              LPAD(nextval('public.billing_invoice_number_seq')::TEXT, 4, '0'),
+            CURRENT_DATE,
+            CURRENT_DATE + 15,
+            $4,
+            'Pending'
+         )
+         ON CONFLICT (employee_id, billing_month, invoice_category)
+         DO NOTHING
+         RETURNING invoice_id, invoice_number, total_amount`,
+        [
+          reporter.id,
+          `${month}-01`,
+          totalAmount,
+          channelHeadId
+        ]
+      );
+
+      if (invoiceResult.rows.length === 0) {
+        skippedInvoices.push({
+          employee_id: reporter.id,
+          employee_name: reporter.full_name,
+          employee_role: "reporter",
+          reason: "Invoice already exists."
+        });
+
+        continue;
+      }
+
+      const invoice = invoiceResult.rows[0];
+
+      // Save reporter invoice items and news mapping
+      for (const item of items) {
+        const itemResult = await client.query(
+          `INSERT INTO billing_invoice_items
+            (
+              invoice_id,
+              news_id,
+              news_format,
+              rate_amount,
+              quantity,
+              item_total,
+              billing_component
+            )
+           VALUES ($1, NULL, $2, $3, $4, $5, 'Reporter News')
+           RETURNING item_id`,
+          [
+            invoice.invoice_id,
+            item.news_format,
+            item.rate_amount,
+            item.quantity,
+            item.item_total
+          ]
+        );
+
+        const itemId = itemResult.rows[0].item_id;
+
+        for (const newsId of item.news_ids) {
+          await client.query(
+            `INSERT INTO billing_invoice_item_news
+              (item_id, news_id)
+             VALUES ($1, $2)`,
+            [itemId, newsId]
+          );
+        }
+      }
+
+      generatedInvoices.push({
+        ...invoice,
+        employee_id: reporter.id,
+        employee_name: reporter.full_name,
+        employee_role: "reporter",
+        invoice_category: "Reporter",
+        item_count: items.length
+      });
+    }
+
+    // =====================================
+    // 2. GENERATE EDITOR SALARY INVOICES
+    // =====================================
+
+    const editorsResult = await client.query(
+      `SELECT id, full_name, joining_date
+       FROM users
+       WHERE LOWER(role) = 'editor'
+         AND LOWER(COALESCE(account_status, 'active')) = 'active'
+       ORDER BY id`
+    );
+
+    const eligibilityResult = await client.query(
+      `SELECT
+          (TO_DATE($1 || '-01', 'YYYY-MM-DD')
+            + INTERVAL '1 month - 1 day')::date AS month_end`,
+      [month]
+    );
+
+    const monthEnd = eligibilityResult.rows[0].month_end;
+
+    for (const editor of editorsResult.rows) {
+
+      if (!editor.joining_date) {
+        skippedInvoices.push({
+          employee_id: editor.id,
+          employee_name: editor.full_name,
+          employee_role: "editor",
+          reason: "Joining date is missing."
+        });
+
+        continue;
+      }
+
+      const editorEligibility = await client.query(
+        `SELECT
+            ($1::date + INTERVAL '1 month')::date <= $2::date
+            AS eligible`,
+        [editor.joining_date, monthEnd]
+      );
+
+      if (!editorEligibility.rows[0].eligible) {
+        skippedInvoices.push({
+          employee_id: editor.id,
+          employee_name: editor.full_name,
+          employee_role: "editor",
+          reason: "One month of service not completed."
+        });
+
+        continue;
+      }
+
+      // Create editor salary invoice
+      const invoiceResult = await client.query(
+        `INSERT INTO billing_invoices
+          (
+            employee_id,
+            employee_role,
+            billing_month,
+            invoice_category,
+            total_amount,
+            subtotal,
+            invoice_number,
+            invoice_date,
+            due_date,
+            generated_by,
+            invoice_status
+          )
+         VALUES (
+            $1,
+            'editor',
+            $2,
+            'Editor Salary',
+            30000,
+            30000,
+            'EMX-' ||
+              EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER ||
+              '-' ||
+              LPAD(nextval('public.billing_invoice_number_seq')::TEXT, 4, '0'),
+            CURRENT_DATE,
+            CURRENT_DATE + 15,
+            $3,
+            'Pending'
+          )
+         ON CONFLICT (employee_id, billing_month, invoice_category)
+         DO NOTHING
+         RETURNING invoice_id, invoice_number, total_amount`,
+        [
+          editor.id,
+          `${month}-01`,
+          channelHeadId
+        ]
+      );
+
+      if (invoiceResult.rows.length === 0) {
+        skippedInvoices.push({
+          employee_id: editor.id,
+          employee_name: editor.full_name,
+          employee_role: "editor",
+          reason: "Invoice already exists."
+        });
+
+        continue;
+      }
+
+      const invoice = invoiceResult.rows[0];
+
+      // Add fixed salary item
+      await client.query(
+        `INSERT INTO billing_invoice_items
+          (
+            invoice_id,
+            news_id,
+            news_format,
+            rate_amount,
+            quantity,
+            item_total,
+            billing_component
+          )
+         VALUES ($1, NULL, NULL, 30000, 1, 30000, 'Fixed Monthly Salary')`,
+        [invoice.invoice_id]
+      );
+
+      generatedInvoices.push({
+        ...invoice,
+        employee_id: editor.id,
+        employee_name: editor.full_name,
+        employee_role: "editor",
+        invoice_category: "Editor Salary",
+        item_count: 1
+      });
+    }
+
+    await client.query("COMMIT");
+    transactionStarted = false;
+
+    return res.status(200).json({
+      message: "Bulk invoice generation completed successfully.",
+      month,
+      generated_count: generatedInvoices.length,
+      skipped_count: skippedInvoices.length,
+      generated_invoices: generatedInvoices,
+      skipped_invoices: skippedInvoices
+    });
+
+  } catch (error) {
+    if (transactionStarted) {
+      await client.query("ROLLBACK");
+    }
+
+    console.error("Generate All Invoices Error:", error);
+
+    return res.status(500).json({
+      message: "Failed to generate all invoices."
+    });
+
+  } finally {
+    client.release();
+  }
+});
+// =====================================
+// MY BILLING - REPORTER / EDITOR
+// =====================================
+
+// GET MY INVOICES
+app.get(
+  "/api/my-billing/invoices",
+  authenticateToken,
+  authorizeRoles("reporter", "editor"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT
+           bi.invoice_id,
+           bi.invoice_number,
+           bi.employee_id,
+           bi.employee_role,
+           bi.billing_month,
+           bi.invoice_category,
+           bi.subtotal,
+           bi.total_amount,
+           bi.invoice_status,
+           bi.invoice_date,
+           bi.due_date,
+           bi.generated_at,
+           COALESCE(SUM(bp.paid_amount), 0) AS paid_amount,
+           bi.total_amount - COALESCE(SUM(bp.paid_amount), 0)
+             AS remaining_amount
+         FROM billing_invoices bi
+         LEFT JOIN billing_payments bp
+           ON bp.invoice_id = bi.invoice_id
+         WHERE bi.employee_id = $1
+           AND bi.employee_role = $2
+         GROUP BY bi.invoice_id
+         ORDER BY bi.generated_at DESC`,
+        [req.user.id, req.user.role]
+      );
+
+      return res.status(200).json({
+        success: true,
+        invoices: result.rows,
+      });
+    } catch (error) {
+      console.error("MY BILLING ERROR:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch your invoices.",
+      });
+    }
+  }
+);
+
+
+// GET MY INVOICE DETAILS
+app.get(
+  "/api/my-billing/invoices/:invoiceId",
+  authenticateToken,
+  authorizeRoles("reporter", "editor"),
+  async (req, res) => {
+    try {
+      const invoiceId = validId(req.params.invoiceId);
+
+      if (!invoiceId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid invoice ID.",
+        });
+      }
+
+      const invoiceResult = await pool.query(
+        `SELECT
+           bi.*,
+           COALESCE(SUM(bp.paid_amount), 0) AS paid_amount,
+           bi.total_amount - COALESCE(SUM(bp.paid_amount), 0)
+             AS remaining_amount
+         FROM billing_invoices bi
+         LEFT JOIN billing_payments bp
+           ON bp.invoice_id = bi.invoice_id
+         WHERE bi.invoice_id = $1
+           AND bi.employee_id = $2
+           AND bi.employee_role = $3
+         GROUP BY bi.invoice_id`,
+        [invoiceId, req.user.id, req.user.role]
+      );
+
+      if (invoiceResult.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Invoice not found.",
+        });
+      }
+
+      const itemsResult = await pool.query(
+        `SELECT
+           bii.item_id,
+           bii.news_id,
+           bii.news_format,
+           bii.billing_component,
+           bii.rate_amount,
+           bii.quantity,
+           bii.item_total,
+           COALESCE(
+             json_agg(
+               json_build_object(
+                 'news_id', n.id,
+                 'news_title', n.news_slug,
+                 'news_format', n.news_format,
+                 'published_at', n.published_at
+               )
+             ) FILTER (WHERE n.id IS NOT NULL),
+             '[]'
+           ) AS news_details
+         FROM billing_invoice_items bii
+         LEFT JOIN billing_invoice_item_news bin
+           ON bin.item_id = bii.item_id
+         LEFT JOIN news n
+           ON n.id = COALESCE(bin.news_id, bii.news_id)
+         WHERE bii.invoice_id = $1
+         GROUP BY bii.item_id
+         ORDER BY bii.item_id`,
+        [invoiceId]
+      );
+
+      const paymentsResult = await pool.query(
+        `SELECT
+           payment_id,
+           paid_amount,
+           payment_date,
+           payment_method,
+           transaction_reference,
+           created_at
+         FROM billing_payments
+         WHERE invoice_id = $1
+         ORDER BY payment_date DESC`,
+        [invoiceId]
+      );
+
+      return res.status(200).json({
+        success: true,
+        invoice: invoiceResult.rows[0],
+        items: itemsResult.rows,
+        payments: paymentsResult.rows,
+      });
+
+    } catch (error) {
+      console.error("MY INVOICE DETAILS ERROR:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch invoice details.",
+      });
+    }
+  }
+);
+// =====================================
+// MY PAYMENT RECEIPT API
+// =====================================
+
+app.get(
+  "/api/my-billing/payments/:paymentId/receipt",
+  authenticateToken,
+  authorizeRoles("reporter", "editor"),
+  async (req, res) => {
+    try {
+      const paymentId = validId(req.params.paymentId);
+
+      if (!paymentId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid payment ID.",
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT
+           bp.payment_id,
+           bp.invoice_id,
+           bp.paid_amount,
+           bp.payment_date,
+           bp.payment_method,
+           bp.transaction_reference,
+           bp.created_at,
+           bi.invoice_number,
+           bi.invoice_category,
+           bi.billing_month,
+           bi.total_amount,
+           bi.employee_id,
+           bi.employee_role,
+           u.full_name AS employee_name
+         FROM billing_payments bp
+         JOIN billing_invoices bi
+           ON bi.invoice_id = bp.invoice_id
+         JOIN public.users u
+           ON u.id = bi.employee_id
+         WHERE bp.payment_id = $1
+           AND bi.employee_id = $2
+           AND bi.employee_role = $3`,
+        [paymentId, req.user.id, req.user.role]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Payment receipt not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        receipt: result.rows[0],
+      });
+
+    } catch (error) {
+      console.error("PAYMENT RECEIPT ERROR:", error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch payment receipt.",
+      });
+    }
+  }
+);
+// =====================================
+// AUTOMATIC OVERDUE INVOICE SCHEDULER
+// Runs every day at 12:05 AM
+// =====================================
+
+cron.schedule("5 0 * * *", async () => {
+  try {
+    const result = await pool.query(
+      `UPDATE billing_invoices bi
+       SET invoice_status = 'Overdue'
+       WHERE bi.due_date < CURRENT_DATE
+         AND bi.invoice_status IN ('Pending', 'Overdue')
+         AND bi.total_amount > (
+           SELECT COALESCE(SUM(bp.paid_amount), 0)
+           FROM billing_payments bp
+           WHERE bp.invoice_id = bi.invoice_id
+         )
+       RETURNING
+         bi.invoice_id,
+         bi.invoice_number,
+         bi.employee_id,
+         bi.total_amount,
+         bi.due_date`
+    );
+
+    console.log(
+      `[BILLING SCHEDULER] Overdue invoices updated: ${result.rowCount}`
+    );
+  } catch (error) {
+    console.error(
+      "[BILLING SCHEDULER ERROR]:",
+      error.message
+    );
+  }
+}, {
+  timezone: "Asia/Kolkata"
+});
 // =====================================
 // START EM-AXIS SERVER
 // =====================================
