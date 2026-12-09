@@ -1,3 +1,4 @@
+
 import "./login.css";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -70,9 +71,6 @@ function Login() {
     if (!password) {
       setPasswordError("Password is required.");
       isValid = false;
-    } else if (password.length < 8) {
-      setPasswordError("Password must contain at least 8 characters.");
-      isValid = false;
     }
 
     if (!role) {
@@ -112,7 +110,23 @@ function Login() {
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        const message = data.message || "Login failed. Please try again.";
+        const message =
+          data.message || "Invalid email, password or role.";
+
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      if (!data.user || !data.token) {
+        const message = "Invalid login response from server.";
+        setError(message);
+        toast.error(message);
+        return;
+      }
+
+      if (data.user.role !== roleMap[role]) {
+        const message = "Selected role does not match your account.";
         setError(message);
         toast.error(message);
         return;
@@ -128,14 +142,16 @@ function Login() {
         localStorage.removeItem("emAxisRole");
       }
 
-      // Save logged-in user for the current browser tab.
       const userSession = {
-  ...data.user,
-  token: data.token,
-};
+        ...data.user,
+        token: data.token,
+      };
 
-sessionStorage.setItem("emAxisUser", JSON.stringify(userSession));
-      // Show success notification before navigating.
+      sessionStorage.setItem(
+        "emAxisUser",
+        JSON.stringify(userSession)
+      );
+
       switch (data.user.role) {
         case "reporter":
           toast.success("Reporter login successful!");
@@ -148,9 +164,9 @@ sessionStorage.setItem("emAxisUser", JSON.stringify(userSession));
           break;
 
         case "channel_head":
-  toast.success("Channel Head login successful!");
-  navigate("/channel-head/dashboard");
-  break;
+          toast.success("Channel Head login successful!");
+          navigate("/channel-head/dashboard");
+          break;
 
         default:
           sessionStorage.removeItem("emAxisUser");
@@ -188,7 +204,7 @@ sessionStorage.setItem("emAxisUser", JSON.stringify(userSession));
     }
 
     const message =
-      "Password reset is not connected yet. Please contact your administrator.";
+      "Password reset is not connected yet. Please contact your Channel Head.";
 
     setForgotMessage(message);
     toast.info(message);
@@ -375,9 +391,9 @@ sessionStorage.setItem("emAxisUser", JSON.stringify(userSession));
           {isLoading ? "PLEASE WAIT..." : "LOGIN →"}
         </button>
 
-        {/* REGISTER */}
+        {/* REGISTER - CHANNEL HEAD ONLY */}
         <div className="register-section">
-          <span>Don’t have an account ?</span>
+          <span>Only Channel Head can register.</span>
           <Link to="/register">Register Here</Link>
         </div>
       </form>

@@ -1,3 +1,4 @@
+
 import "./register.css";
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
@@ -14,9 +15,10 @@ function Register() {
   const [joiningDate, setJoiningDate] = useState(
     new Date().toLocaleDateString("en-CA")
   );
-  const [role, setRole] = useState("");
+
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [registrationCode, setRegistrationCode] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -45,8 +47,17 @@ function Register() {
     e.preventDefault();
     setError("");
 
-    if (!fullName.trim() || !email.trim() || !phone || !joiningDate) {
-      const message = "Please fill in all personal information fields.";
+    if (
+      !fullName.trim() ||
+      !email.trim() ||
+      !phone ||
+      !joiningDate ||
+      !password ||
+      !confirmPassword ||
+      !registrationCode.trim()
+    ) {
+      const message =
+        "Please fill in all required fields, including registration code.";
       setError(message);
       toast.warning(message);
       return;
@@ -81,9 +92,7 @@ function Register() {
     }
 
     if (
-      !/^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[@$!%*?&]).{8,}$/.test(
-        password
-      )
+      !/^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[@$!%*?&]).{8,}$/.test(password)
     ) {
       const message =
         "Password must include uppercase, lowercase, number and special character.";
@@ -92,26 +101,14 @@ function Register() {
       return;
     }
 
-    if (!role) {
-      const message = "Please select your role.";
-      setError(message);
-      toast.warning(message);
-      return;
-    }
-
-    const roleMap = {
-      channelHead: "channel_head",
-      editor: "editor",
-      reporter: "reporter",
-    };
-
     const userData = {
       full_name: fullName.trim(),
       email: email.trim().toLowerCase(),
       mobile: phone.trim(),
       joining_date: joiningDate,
       password,
-      role: roleMap[role],
+      role: "channel_head",
+      registration_code: registrationCode.trim(),
     };
 
     try {
@@ -139,7 +136,9 @@ function Register() {
         return;
       }
 
-      toast.success("Registration successful! Please login.");
+      toast.success(
+        "Channel Head registration successful! Please login."
+      );
 
       navigate("/");
     } catch (err) {
@@ -189,12 +188,13 @@ function Register() {
         <h2>Create Your Account</h2>
 
         <p className="register-description">
-          Fill in the details below to register for EM-AXIS
+          Register as Channel Head for EM-AXIS
         </p>
 
+        {/* 1. Role */}
         <div className="register-section-title">
           <span>1.</span>
-          <span>Select Your Role</span>
+          <span>Your Role</span>
           <div className="register-title-line"></div>
         </div>
 
@@ -202,52 +202,11 @@ function Register() {
           <label className="register-role-box">
             <span className="register-role-icon">👨‍💼</span>
             <span>Channel Head</span>
-            <input
-              type="radio"
-              name="register-role"
-              value="channelHead"
-              checked={role === "channelHead"}
-              onChange={(e) => {
-                setRole(e.target.value);
-                setError("");
-              }}
-              required
-            />
-          </label>
-
-          <label className="register-role-box">
-            <span className="register-role-icon">📝</span>
-            <span>Editor</span>
-            <input
-              type="radio"
-              name="register-role"
-              value="editor"
-              checked={role === "editor"}
-              onChange={(e) => {
-                setRole(e.target.value);
-                setError("");
-              }}
-              required
-            />
-          </label>
-
-          <label className="register-role-box">
-            <span className="register-role-icon">🎤</span>
-            <span>Reporter</span>
-            <input
-              type="radio"
-              name="register-role"
-              value="reporter"
-              checked={role === "reporter"}
-              onChange={(e) => {
-                setRole(e.target.value);
-                setError("");
-              }}
-              required
-            />
+            <input type="radio" checked readOnly />
           </label>
         </div>
 
+        {/* 2. Personal Information */}
         <div className="register-section-title personal-title">
           <span>2.</span>
           <span>Personal Information</span>
@@ -292,7 +251,6 @@ function Register() {
               maxLength={10}
               inputMode="numeric"
               pattern="[0-9]{10}"
-              title="Enter a valid 10-digit phone number"
               required
             />
           </div>
@@ -310,6 +268,7 @@ function Register() {
           </div>
         </div>
 
+        {/* 3. Account Credentials */}
         <div className="register-section-title credentials-title">
           <span>3.</span>
           <span>Account Credentials</span>
@@ -329,7 +288,6 @@ function Register() {
               }}
               minLength={8}
               pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[@$!%*?&]).{8,}"
-              title="Password must contain at least 8 characters, one uppercase letter, one lowercase letter, one number and one special character."
               required
             />
 
@@ -381,6 +339,40 @@ function Register() {
           </div>
         </div>
 
+        {/* 4. Admin Registration Code */}
+        <div className="register-section-title credentials-title">
+          <span>4.</span>
+          <span>Admin Registration Code</span>
+          <div className="register-title-line"></div>
+        </div>
+
+        <div className="register-input-box">
+          <span>🔑</span>
+          <input
+            type="password"
+            placeholder="Enter One-Time Registration Code"
+            value={registrationCode}
+            onChange={(e) => {
+              setRegistrationCode(e.target.value);
+              setError("");
+            }}
+            autoComplete="off"
+            required
+          />
+        </div>
+
+        <p
+          style={{
+            fontSize: "12px",
+            color: "#666",
+            marginTop: "6px",
+          }}
+        >
+          This code is provided by the administrator and is valid for
+          one-time use.
+        </p>
+
+        {/* Terms and Conditions */}
         <label className="terms-row">
           <input type="checkbox" required />
           <span>

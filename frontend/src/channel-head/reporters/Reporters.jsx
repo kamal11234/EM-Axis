@@ -86,7 +86,17 @@ function Reporters() {
     try {
       setError("");
 
-      const response = await fetch(`${API_BASE_URL}/api/reporters`);
+      const storedUser = JSON.parse(
+  sessionStorage.getItem("emAxisUser") || "null"
+);
+
+const token = storedUser?.token;
+
+const response = await fetch(`${API_BASE_URL}/api/reporters`, {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
       const data = await response.json();
 
       if (!response.ok || !data.success) {
@@ -258,54 +268,69 @@ function Reporters() {
   // ADD REPORTER
   // =====================================
 
-  const addReporter = async (e) => {
-    e.preventDefault();
+  
+const addReporter = async (e) => {
+  e.preventDefault();
 
-    if (!isReporterFormValid) {
-      setError("Please complete all required fields correctly.");
-      return;
+  if (!isReporterFormValid) {
+    setError("Please complete all required fields correctly.");
+    return;
+  }
+
+  try {
+    setSaving(true);
+    setError("");
+    setSuccessMessage("");
+
+    const storedUser = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "null"
+    );
+
+    const token = storedUser?.token;
+
+    if (!token) {
+      throw new Error("Please login again as Channel Head.");
     }
 
-    try {
-      setSaving(true);
-      setError("");
-      setSuccessMessage("");
-
-      const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    const response = await fetch(
+      `${API_BASE_URL}/api/channel-head/reporters`,
+      {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           full_name: newReporter.name.trim(),
           email: newReporter.email.trim(),
           mobile: newReporter.phone.trim(),
           password: newReporter.password,
-          role: "reporter",
           joining_date: newReporter.joined,
         }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to add reporter.");
       }
+    );
 
-      setNewReporter(emptyReporter);
-      setShowReporterPassword(false);
-      setShowModal(false);
-      setCurrentPage(1);
+    const data = await response.json();
 
-      await fetchReporters();
-
-      setSuccessMessage("Reporter added successfully.");
-    } catch (err) {
-      setError(err.message || "Unable to add reporter.");
-    } finally {
-      setSaving(false);
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "Unable to add reporter.");
     }
-  };
+
+    setNewReporter(emptyReporter);
+    setShowReporterPassword(false);
+    setShowModal(false);
+    setCurrentPage(1);
+
+    await fetchReporters();
+
+    setSuccessMessage("Reporter added successfully.");
+  } catch (err) {
+    setError(err.message || "Unable to add reporter.");
+  } finally {
+    setSaving(false);
+  }
+};
+
 
   // =====================================
   // ACTIVATE / DEACTIVATE REPORTER
@@ -321,18 +346,21 @@ function Reporters() {
       setSuccessMessage("");
       setActiveMenu(null);
 
-      const response = await fetch(
-        `${API_BASE_URL}/api/reporters/${reporter.id}/status`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            status: nextStatus,
-          }),
-        }
-      );
+     const storedUser = JSON.parse(
+  sessionStorage.getItem("emAxisUser") || "{}"
+);
+
+const response = await fetch(
+  `${API_BASE_URL}/api/reporters/${reporter.id}/status`,
+  {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${storedUser.token}`,
+    },
+    body: JSON.stringify({ status: nextStatus }),
+  }
+);
 
       const data = await response.json();
 
@@ -369,12 +397,19 @@ function Reporters() {
       setError("");
       setSuccessMessage("");
 
-      const response = await fetch(
-        `${API_BASE_URL}/api/reporters/${reporter.id}`,
-        {
-          method: "DELETE",
-        }
-      );
+      const storedUser = JSON.parse(
+  sessionStorage.getItem("emAxisUser") || "{}"
+);
+
+const response = await fetch(
+  `${API_BASE_URL}/api/reporters/${reporter.id}`,
+  {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${storedUser.token}`,
+    },
+  }
+);
 
       const data = await response.json();
 

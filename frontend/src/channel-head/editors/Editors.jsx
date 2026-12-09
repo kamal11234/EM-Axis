@@ -39,6 +39,27 @@ function Editors() {
   const [newEditor, setNewEditor] = useState(emptyEditor);
 
   // =====================================
+  // AUTH TOKEN
+  // =====================================
+
+  const getAuthHeaders = (includeContentType = false) => {
+    const storedUser = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "{}"
+    );
+
+    if (!storedUser.token) {
+      throw new Error("Session expired. Please login again.");
+    }
+
+    return {
+      ...(includeContentType && {
+        "Content-Type": "application/json",
+      }),
+      Authorization: `Bearer ${storedUser.token}`,
+    };
+  };
+
+  // =====================================
   // PASSWORD VALIDATION
   // =====================================
 
@@ -69,7 +90,6 @@ function Editors() {
     (rule) => rule.test
   );
 
-  // Enable Add Editor only when every field is valid
   const isEditorFormValid =
     newEditor.name.trim().length > 0 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim()) &&
@@ -86,7 +106,11 @@ function Editors() {
       setError("");
 
       const response = await fetch(
-        `${API_BASE_URL}/api/channel-head/editors`
+        `${API_BASE_URL}/api/channel-head/editors`,
+        {
+          method: "GET",
+          headers: getAuthHeaders(),
+        }
       );
 
       const data = await response.json();
@@ -271,88 +295,84 @@ function Editors() {
   // =====================================
 
   const addEditor = async (e) => {
-  e.preventDefault();
+    e.preventDefault();
 
-  // Check all fields
-  if (
-    !newEditor.name.trim() ||
-    !newEditor.email.trim() ||
-    !newEditor.phone.trim() ||
-    !newEditor.password.trim() ||
-    !newEditor.joined
-  ) {
-    setError("Please fill in all fields. No field can be empty.");
-    return;
-  }
-
-  // Password validation
-  if (!isPasswordValid) {
-    setError(
-      "Password must contain exactly 8 characters, including uppercase, lowercase, number and special character."
-    );
-    return;
-  }
-  
-  // Phone validation
-  if (!/^\d{10}$/.test(newEditor.phone.trim())) {
-    setError("Please enter a valid 10-digit contact number.");
-    return;
-  }
-
-  // Email validation
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim())) {
-    setError("Please enter a valid email address.");
-    return;
-  }
-
-  try {
-    setSaving(true);
-    setError("");
-    setSuccessMessage("");
-
-    const response = await fetch(
-      `${API_BASE_URL}/api/channel-head/editors`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          full_name: newEditor.name.trim(),
-          email: newEditor.email.trim(),
-          mobile: newEditor.phone.trim(),
-          password: newEditor.password,
-          joining_date: newEditor.joined,
-        }),
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-      throw new Error(
-        data.message || "Unable to add editor."
-      );
+    if (
+      !newEditor.name.trim() ||
+      !newEditor.email.trim() ||
+      !newEditor.phone.trim() ||
+      !newEditor.password.trim() ||
+      !newEditor.joined
+    ) {
+      setError("Please fill in all fields. No field can be empty.");
+      return;
     }
 
-    // Close modal and clear form after successful creation
-    setShowModal(false);
-    setNewEditor({ ...emptyEditor });
-    setShowPassword(false);
-    setCurrentPage(1);
+    if (!isPasswordValid) {
+      setError(
+        "Password must contain exactly 8 characters, including uppercase, lowercase, number and special character."
+      );
+      return;
+    }
 
-    // Refresh editor list
-    await fetchEditors();
+    if (!/^\d{10}$/.test(newEditor.phone.trim())) {
+      setError("Please enter a valid 10-digit contact number.");
+      return;
+    }
 
-    // Show success popup
-    setError("");
-    setSuccessMessage("New editor account added successfully!");
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        newEditor.email.trim()
+      )
+    ) {
+      setError("Please enter a valid email address.");
+      return;
+    }
 
-  } catch (err) {
-    setError(err.message || "Unable to add editor.");
-  } finally {
-    setSaving(false);
-  }
+    try {
+      setSaving(true);
+      setError("");
+      setSuccessMessage("");
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/channel-head/editors`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({
+            full_name: newEditor.name.trim(),
+            email: newEditor.email.trim(),
+            mobile: newEditor.phone.trim(),
+            password: newEditor.password,
+            joining_date: newEditor.joined,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to add editor."
+        );
+      }
+
+      setShowModal(false);
+      setNewEditor({ ...emptyEditor });
+      setShowPassword(false);
+      setCurrentPage(1);
+
+      await fetchEditors();
+
+      setError("");
+      setSuccessMessage(
+        "New editor account added successfully!"
+      );
+    } catch (err) {
+      setError(err.message || "Unable to add editor.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   // =====================================
@@ -373,9 +393,7 @@ function Editors() {
         `${API_BASE_URL}/api/channel-head/editors/${editor.id}/status`,
         {
           method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: getAuthHeaders(true),
           body: JSON.stringify({
             status: nextStatus,
           }),
@@ -423,6 +441,7 @@ function Editors() {
         `${API_BASE_URL}/api/channel-head/editors/${editor.id}`,
         {
           method: "DELETE",
+          headers: getAuthHeaders(),
         }
       );
 

@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcrypt");
+const crypto = require("crypto");
 
 require("dotenv").config();
 const nodemailer = require("nodemailer");
@@ -40,28 +41,99 @@ const validId = (value) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
-const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.split(" ")[1];
+const authenticateToken = async (req, res, next) => {
+  try {
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET is missing.");
 
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      message: "Authentication required.",
-    });
-  }
+      return res.status(500).json({
+        success: false,
+        message: "Server authentication configuration error.",
+      });
+    }
 
-  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
-    if (error) {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith("Bearer ")
+      ? authHeader.slice(7)
+      : null;
+
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    let decoded;
+
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch (error) {
       return res.status(403).json({
         success: false,
         message: "Invalid or expired token.",
       });
     }
 
-    req.user = decoded;
-    next();
-  });
+    const accountResult = await pool.query(
+      `SELECT id, role, account_status, session_version
+       FROM public.users
+       WHERE id = $1`,
+      [decoded.id]
+    );
+
+    if (accountResult.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: "Account no longer exists.",
+      });
+    }
+
+    const account = accountResult.rows[0];
+
+    if (
+      String(account.account_status).trim().toLowerCase() !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is inactive. Please contact the administrator.",
+      });
+    }
+
+    if (
+      decoded.sessionVersion === undefined ||
+      Number(decoded.sessionVersion) !== Number(account.session_version)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your session has expired. Please login again.",
+      });
+    }
+
+    if (
+      normalizeRole(decoded.role) !== normalizeRole(account.role)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Account role has changed. Please login again.",
+      });
+    }
+
+    req.user = {
+      id: account.id,
+      role: normalizeRole(account.role),
+      sessionVersion: account.session_version,
+    };
+
+    return next();
+  } catch (error) {
+    console.error("Authentication middleware error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Authentication failed due to a server error.",
+    });
+  }
 };
 
 const authorizeRoles = (...roles) => {
@@ -409,12 +481,84 @@ app.get("/api/health/db", async (req, res) => {
   }
 });
 
+// Generate One-Time Channel Head Registration Code
+app.post("/api/channel-head/generate-registration-code", async (req, res) => {
+  try {
+    const suppliedSecret = req.headers["x-admin-secret"];
+    const expectedSecret = process.env.CHANNEL_HEAD_ADMIN_SECRET;
+
+    if (
+      !expectedSecret ||
+      typeof suppliedSecret !== "string" ||
+      suppliedSecret.length !== expectedSecret.length ||
+      !crypto.timingSafeEqual(
+        Buffer.from(suppliedSecret),
+        Buffer.from(expectedSecret)
+      )
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Admin authorization failed.",
+      });
+    }
+
+    const registrationCode = crypto.randomBytes(24).toString("hex");
+
+    const codeHash = crypto
+      .createHash("sha256")
+      .update(registrationCode)
+      .digest("hex");
+
+    const client = await pool.connect();
+
+    try {
+      await client.query("BEGIN");
+
+      // Expire all previously unused registration codes
+      await client.query(
+        `UPDATE public.channel_head_registration_codes
+         SET used_at = CURRENT_TIMESTAMP
+         WHERE used_at IS NULL`
+      );
+
+      await client.query(
+        `INSERT INTO public.channel_head_registration_codes
+          (code_hash, expires_at)
+         VALUES ($1, CURRENT_TIMESTAMP + INTERVAL '15 minutes')`,
+        [codeHash]
+      );
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Registration code generated. Valid for 15 minutes.",
+      registration_code: registrationCode,
+    });
+  } catch (error) {
+    console.error("REGISTRATION CODE ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Could not generate registration code.",
+    });
+  }
+});
 // =====================================
 // REGISTRATION API
 // NEW REPORTER = INACTIVE
 // EDITOR / CHANNEL HEAD = ACTIVE
 // =====================================
+
 app.post("/api/auth/register", async (req, res) => {
+  const client = await pool.connect();
+
   try {
     const {
       full_name,
@@ -423,6 +567,7 @@ app.post("/api/auth/register", async (req, res) => {
       role,
       mobile,
       joining_date,
+      registration_code,
     } = req.body;
 
     if (
@@ -430,20 +575,30 @@ app.post("/api/auth/register", async (req, res) => {
       typeof email !== "string" ||
       typeof password !== "string" ||
       typeof role !== "string" ||
+      typeof registration_code !== "string" ||
       !full_name.trim() ||
       !email.trim() ||
       !password ||
-      !role.trim()
+      !role.trim() ||
+      !registration_code.trim()
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please fill all required fields.",
+        message: "Please fill all required fields, including registration code.",
       });
     }
 
     const cleanName = full_name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanRole = normalizeRole(role);
+    const cleanCode = registration_code.trim();
+
+    if (cleanRole !== "channel_head") {
+      return res.status(403).json({
+        success: false,
+        message: "Only Channel Head registration is allowed.",
+      });
+    }
 
     if (cleanName.length > 100) {
       return res.status(400).json({
@@ -487,15 +642,6 @@ app.post("/api/auth/register", async (req, res) => {
       });
     }
 
-    const allowedRoles = ["reporter", "editor", "channel_head"];
-
-    if (!allowedRoles.includes(cleanRole)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select a valid role.",
-      });
-    }
-
     const cleanJoiningDate =
       joining_date || new Date().toISOString().slice(0, 10);
 
@@ -510,24 +656,71 @@ app.post("/api/auth/register", async (req, res) => {
       });
     }
 
-    const existingUser = await pool.query(
-      "SELECT id FROM public.users WHERE LOWER(email) = $1",
+    const codeHash = crypto
+      .createHash("sha256")
+      .update(cleanCode)
+      .digest("hex");
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    await client.query("BEGIN");
+
+    // Verify and lock the one-time registration code
+    const codeResult = await client.query(
+      `SELECT id
+       FROM public.channel_head_registration_codes
+       WHERE code_hash = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       FOR UPDATE`,
+      [codeHash]
+    );
+
+    if (codeResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+
+      return res.status(403).json({
+        success: false,
+        message: "Invalid, expired or already used registration code.",
+      });
+    }
+
+    // Check duplicate email
+    const existingUser = await client.query(
+      `SELECT id
+       FROM public.users
+       WHERE LOWER(email) = $1`,
       [cleanEmail]
     );
 
     if (existingUser.rows.length > 0) {
+      await client.query("ROLLBACK");
+
       return res.status(409).json({
         success: false,
         message: "This email is already registered.",
       });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    // Mark registration code as used
+    await client.query(
+      `UPDATE public.channel_head_registration_codes
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [codeResult.rows[0].id]
+    );
 
-    const initialStatus =
-      cleanRole === "reporter" ? "Inactive" : "Active";
+    // Deactivate previous Channel Head and invalidate old sessions
+    await client.query(
+      `UPDATE public.users
+       SET account_status = 'Inactive',
+           session_version = session_version + 1
+       WHERE LOWER(role) = 'channel_head'
+         AND LOWER(account_status) = 'active'`
+    );
 
-    const result = await pool.query(
+    // Create the new active Channel Head
+    const result = await client.query(
       `INSERT INTO public.users
         (
           full_name,
@@ -552,46 +745,29 @@ app.post("/api/auth/register", async (req, res) => {
         cleanEmail,
         cleanMobile,
         passwordHash,
-        cleanRole,
+        "channel_head",
         cleanJoiningDate,
-        initialStatus,
+        "Active",
       ]
     );
 
-        // CHANNEL HEAD NOTIFICATION
-    if (cleanRole === "reporter") {
-      await createChannelHeadNotification({
-        title: "New Reporter Registered",
-        message: `${cleanName} has registered as a new reporter.`,
-        category: "Reporter Updates",
-        type: "info",
-        details: `Reporter: ${cleanName}\nEmail: ${cleanEmail}`,
-      });
-    }
+    await client.query("COMMIT");
 
-    if (cleanRole === "editor") {
-      await createChannelHeadNotification({
-        title: "New Editor Registered",
-        message: `${cleanName} has registered as a new editor.`,
-        category: "Editor Updates",
-        type: "info",
-        details: `Editor: ${cleanName}\nEmail: ${cleanEmail}`,
-      });
-    }
-
-   
     return res.status(201).json({
       success: true,
-      message: "Registration successful!",
+      message: "New Channel Head registration successful!",
       user: result.rows[0],
     });
+
   } catch (error) {
-    console.error("REGISTRATION ERROR:", error.message);
+    await client.query("ROLLBACK").catch(() => {});
+
+    console.error("CHANNEL HEAD REGISTRATION ERROR:", error.message);
 
     if (error.code === "23505") {
       return res.status(409).json({
         success: false,
-        message: "This email is already registered.",
+        message: "This email is already registered or an active Channel Head already exists.",
       });
     }
 
@@ -599,6 +775,9 @@ app.post("/api/auth/register", async (req, res) => {
       success: false,
       message: "Registration failed. Please try again.",
     });
+
+  } finally {
+    client.release();
   }
 });
 
@@ -606,6 +785,7 @@ app.post("/api/auth/register", async (req, res) => {
 // LOGIN API
 // REPORTER MUST BE ACTIVATED BY CHANNEL HEAD
 // =====================================
+
 app.post("/api/auth/login", async (req, res) => {
   try {
     const { email, password, role } = req.body;
@@ -627,20 +807,36 @@ app.post("/api/auth/login", async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanRole = normalizeRole(role);
 
-    const result = await pool.query(
-      `SELECT
-         id,
-         full_name,
-         email,
-         mobile,
-         password_hash,
-         role,
-         joining_date,
-         account_status
-       FROM public.users
-       WHERE LOWER(email) = $1`,
-      [cleanEmail]
-    );
+    // Allow only supported roles
+    const allowedRoles = [
+      "channel_head",
+      "editor",
+      "reporter",
+    ];
+
+    if (!allowedRoles.includes(cleanRole)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid account role.",
+      });
+    }
+
+    // Find user by email
+   const result = await pool.query(
+  `SELECT
+     id,
+     full_name,
+     email,
+     mobile,
+     password_hash,
+     role,
+     joining_date,
+     account_status,
+     session_version
+   FROM public.users
+   WHERE LOWER(email) = $1`,
+  [cleanEmail]
+);
 
     if (result.rows.length === 0) {
       return res.status(401).json({
@@ -651,13 +847,15 @@ app.post("/api/auth/login", async (req, res) => {
 
     const user = result.rows[0];
 
+    // Check password hash
     if (!user.password_hash) {
-      return res.status(500).json({
+      return res.status(401).json({
         success: false,
-        message: "Account configuration error.",
+        message: "Invalid email or password.",
       });
     }
 
+    // Verify assigned password
     const passwordMatch = await bcrypt.compare(
       password,
       user.password_hash
@@ -670,6 +868,7 @@ app.post("/api/auth/login", async (req, res) => {
       });
     }
 
+    // Verify selected role
     const registeredRole = normalizeRole(user.role);
 
     if (registeredRole !== cleanRole) {
@@ -679,40 +878,32 @@ app.post("/api/auth/login", async (req, res) => {
       });
     }
 
+    // Check account status
     const accountStatus = String(
       user.account_status || "Inactive"
     ).trim();
 
-    if (
-      registeredRole === "reporter" &&
-      accountStatus.toLowerCase() !== "active"
-    ) {
+    if (accountStatus.toLowerCase() !== "active") {
       return res.status(403).json({
         success: false,
         message:
-          accountStatus.toLowerCase() === "deleted"
+          registeredRole === "channel_head"
+            ? "Your Channel Head account is inactive."
+            : registeredRole === "editor"
+            ? "Your editor account is inactive. Please contact the Channel Head."
+            : accountStatus.toLowerCase() === "deleted"
             ? "This reporter account has been deleted."
             : "Your account is inactive. Please contact the Channel Head.",
       });
     }
 
-    if (
-      registeredRole === "editor" &&
-      accountStatus.toLowerCase() !== "active"
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Your editor account is inactive.",
-      });
-    }
+    // Generate JWT token
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET is missing in environment variables.");
 
-    if (
-      registeredRole === "channel_head" &&
-      accountStatus.toLowerCase() !== "active"
-    ) {
-      return res.status(403).json({
+      return res.status(500).json({
         success: false,
-        message: "Your Channel Head account is inactive.",
+        message: "Server authentication configuration error.",
       });
     }
 
@@ -720,11 +911,11 @@ app.post("/api/auth/login", async (req, res) => {
   {
     id: user.id,
     role: registeredRole,
+    sessionVersion: user.session_version,
   },
   process.env.JWT_SECRET,
   { expiresIn: "1d" }
 );
-
     return res.status(200).json({
       success: true,
       token,
@@ -739,6 +930,7 @@ app.post("/api/auth/login", async (req, res) => {
         account_status: accountStatus,
       },
     });
+
   } catch (error) {
     console.error("LOGIN ERROR:", error.message);
 
@@ -2113,79 +2305,85 @@ app.delete(
 // =====================================
 // GET ALL REPORTERS FROM DATABASE
 // =====================================
-app.get("/api/reporters", async (req, res) => {
-  try {
-    const result = await pool.query(`
-      SELECT
-        u.id,
-        u.full_name AS name,
-        u.email,
-        u.mobile,
-        u.joining_date,
-        COALESCE(u.account_status, 'Inactive') AS status,
 
-        COUNT(n.id)::int AS total,
+app.get(
+  "/api/reporters",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT
+          u.id,
+          u.full_name AS name,
+          u.email,
+          u.mobile,
+          u.joining_date,
+          COALESCE(u.account_status, 'Inactive') AS status,
 
-        COUNT(n.id) FILTER (
-          WHERE LOWER(COALESCE(n.status, '')) = 'pending'
-        )::int AS pending,
+          COUNT(n.id)::int AS total,
 
-        COUNT(n.id) FILTER (
-          WHERE LOWER(COALESCE(n.status, '')) = 'approved'
-        )::int AS approved,
+          COUNT(n.id) FILTER (
+            WHERE LOWER(COALESCE(n.status, '')) = 'pending'
+          )::int AS pending,
 
-        COUNT(n.id) FILTER (
-          WHERE LOWER(COALESCE(n.status, '')) = 'rejected'
-        )::int AS rejected,
+          COUNT(n.id) FILTER (
+            WHERE LOWER(COALESCE(n.status, '')) = 'approved'
+          )::int AS approved,
 
-        COUNT(n.id) FILTER (
-          WHERE LOWER(COALESCE(n.status, '')) = 'published'
-        )::int AS published
+          COUNT(n.id) FILTER (
+            WHERE LOWER(COALESCE(n.status, '')) = 'rejected'
+          )::int AS rejected,
 
-      FROM public.users u
+          COUNT(n.id) FILTER (
+            WHERE LOWER(COALESCE(n.status, '')) = 'published'
+          )::int AS published
 
-      LEFT JOIN public.news n
-        ON n.reporter_id = u.id
+        FROM public.users u
 
-      WHERE LOWER(u.role) = 'reporter'
-        AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
+        LEFT JOIN public.news n
+          ON n.reporter_id = u.id
 
-      GROUP BY
-        u.id,
-        u.full_name,
-        u.email,
-        u.mobile,
-        u.joining_date,
-        u.account_status
+        WHERE LOWER(u.role) = 'reporter'
+          AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
 
-      ORDER BY u.id ASC
-    `);
+        GROUP BY
+          u.id,
+          u.full_name,
+          u.email,
+          u.mobile,
+          u.joining_date,
+          u.account_status
 
-    const reporters = result.rows.map((reporter) => ({
-      ...reporter,
-      id: Number(reporter.id),
-      reporterCode: `REP-${String(reporter.id).padStart(3, "0")}`,
-      total: Number(reporter.total),
-      pending: Number(reporter.pending),
-      approved: Number(reporter.approved),
-      rejected: Number(reporter.rejected),
-      published: Number(reporter.published),
-    }));
+        ORDER BY u.id ASC
+      `);
 
-    return res.status(200).json({
-      success: true,
-      count: reporters.length,
-      reporters,
-    });
-  } catch (error) {
-    console.error("FETCH ALL REPORTERS ERROR:", error.message);
+      const reporters = result.rows.map((reporter) => ({
+        ...reporter,
+        id: Number(reporter.id),
+        reporterCode: `REP-${String(reporter.id).padStart(3, "0")}`,
+        total: Number(reporter.total),
+        pending: Number(reporter.pending),
+        approved: Number(reporter.approved),
+        rejected: Number(reporter.rejected),
+        published: Number(reporter.published),
+      }));
 
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch reporters from the database.",
-    });
+      return res.status(200).json({
+        success: true,
+        count: reporters.length,
+        reporters,
+      });
+    } catch (error) {
+      console.error("FETCH ALL REPORTERS ERROR:", error.message);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch reporters from the database.",
+      });
+    }
   }
-});
+);
 
 // =====================================
 // CHANNEL HEAD - NEWS ACTIVITY API
@@ -2424,110 +2622,119 @@ app.get("/api/channel-head/dashboard-stats", async (req, res) => {
 // =====================================
 // CHANNEL HEAD - UPDATE REPORTER STATUS
 // =====================================
-app.patch("/api/reporters/:id/status", async (req, res) => {
-  try {
-    const reporterId = validId(req.params.id);
-    const { status } = req.body;
+app.patch(
+  "/api/reporters/:id/status",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const reporterId = validId(req.params.id);
+      const { status } = req.body;
 
-    if (!reporterId) {
-      return res.status(400).json({
+      if (!reporterId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid reporter ID.",
+        });
+      }
+
+      if (!["Active", "Inactive"].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid account status.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET account_status = $1
+         WHERE id = $2
+           AND LOWER(role) = 'reporter'
+           AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'
+         RETURNING
+           id,
+           full_name,
+           email,
+           mobile,
+           role,
+           joining_date,
+           account_status`,
+        [status, reporterId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Reporter not found or already deleted.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: `Reporter ${status.toLowerCase()} successfully.`,
+        reporter: result.rows[0],
+      });
+    } catch (error) {
+      console.error("UPDATE REPORTER STATUS ERROR:", error.message);
+
+      return res.status(500).json({
         success: false,
-        message: "Invalid reporter ID.",
+        message: "Unable to update reporter status.",
       });
     }
-
-    if (!["Active", "Inactive"].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid account status.",
-      });
-    }
-
-    const result = await pool.query(
-      `UPDATE public.users
-       SET account_status = $1
-       WHERE id = $2
-         AND LOWER(role) = 'reporter'
-         AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'
-       RETURNING
-         id,
-         full_name,
-         email,
-         mobile,
-         role,
-         joining_date,
-         account_status`,
-      [status, reporterId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Reporter not found or already deleted.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Reporter ${status.toLowerCase()} successfully.`,
-      reporter: result.rows[0],
-    });
-  } catch (error) {
-    console.error("UPDATE REPORTER STATUS ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to update reporter status.",
-    });
   }
-});
-
+);
 // =====================================
 // CHANNEL HEAD - DELETE REPORTER
 // SAFE SOFT DELETE
 // =====================================
-app.delete("/api/reporters/:id", async (req, res) => {
-  try {
-    const reporterId = validId(req.params.id);
+app.delete(
+  "/api/reporters/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const reporterId = validId(req.params.id);
 
-    if (!reporterId) {
-      return res.status(400).json({
+      if (!reporterId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid reporter ID.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET account_status = 'Deleted'
+         WHERE id = $1
+           AND LOWER(role) = 'reporter'
+           AND LOWER(COALESCE(account_status, '')) <> 'deleted'
+         RETURNING id, full_name`,
+        [reporterId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Reporter not found or already deleted.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Reporter deleted successfully.",
+        reporter: result.rows[0],
+      });
+    } catch (error) {
+      console.error("DELETE REPORTER ERROR:", error.message);
+
+      return res.status(500).json({
         success: false,
-        message: "Invalid reporter ID.",
+        message: "Unable to delete reporter.",
       });
     }
-
-    const result = await pool.query(
-      `UPDATE public.users
-       SET account_status = 'Deleted'
-       WHERE id = $1
-         AND LOWER(role) = 'reporter'
-         AND LOWER(COALESCE(account_status, '')) <> 'deleted'
-       RETURNING id, full_name`,
-      [reporterId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Reporter not found or already deleted.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Reporter deleted successfully.",
-      reporter: result.rows[0],
-    });
-  } catch (error) {
-    console.error("DELETE REPORTER ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to delete reporter.",
-    });
   }
-});
+);
 
 // =====================================
 // CHANNEL HEAD - REPORTS & ANALYTICS API
@@ -3100,500 +3307,685 @@ app.get("/api/channel-head/reports-analytics", async (req, res) => {
 // =====================================
 // CHANNEL HEAD - FETCH ALL EDITORS
 // =====================================
-app.get("/api/channel-head/editors", async (req, res) => {
-  try {
-    const result = await pool.query(`
-      SELECT
-        u.id,
-        u.full_name AS name,
-        u.email,
-        u.mobile,
-        u.joining_date,
-        COALESCE(u.account_status, 'Active') AS status,
+app.get(
+  "/api/channel-head/editors",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT
+          u.id,
+          u.full_name AS name,
+          u.email,
+          u.mobile,
+          u.joining_date,
+          COALESCE(u.account_status, 'Active') AS status,
 
-        COUNT(nr.id)::int AS total_reviewed,
+          COUNT(nr.id)::int AS total_reviewed,
 
-        COUNT(nr.id) FILTER (
-          WHERE LOWER(COALESCE(nr.status, '')) = 'approved'
-        )::int AS approved,
+          COUNT(nr.id) FILTER (
+            WHERE LOWER(COALESCE(nr.status, '')) = 'approved'
+          )::int AS approved,
 
-        COUNT(nr.id) FILTER (
-          WHERE LOWER(COALESCE(nr.status, '')) = 'rejected'
-        )::int AS rejected,
+          COUNT(nr.id) FILTER (
+            WHERE LOWER(COALESCE(nr.status, '')) = 'rejected'
+          )::int AS rejected,
 
-        COUNT(nr.id) FILTER (
-          WHERE LOWER(COALESCE(nr.status, '')) = 'published'
-        )::int AS published,
+          COUNT(nr.id) FILTER (
+            WHERE LOWER(COALESCE(nr.status, '')) = 'published'
+          )::int AS published,
 
-        COALESCE(
-          ROUND(
-            AVG(
-              EXTRACT(EPOCH FROM (nr.reviewed_at - n.created_at)) / 3600
-            )::numeric,
-            1
-          )::text || ' hrs',
-          'N/A'
-        ) AS avg_review_time
+          COALESCE(
+            ROUND(
+              AVG(
+                EXTRACT(EPOCH FROM (nr.reviewed_at - n.created_at)) / 3600
+              )::numeric,
+              1
+            )::text || ' hrs',
+            'N/A'
+          ) AS avg_review_time
 
-      FROM public.users u
+        FROM public.users u
 
-      LEFT JOIN public.news_reviews nr
-        ON nr.editor_id = u.id
+        LEFT JOIN public.news_reviews nr
+          ON nr.editor_id = u.id
 
-      LEFT JOIN public.news n
-        ON n.id = nr.news_id
+        LEFT JOIN public.news n
+          ON n.id = nr.news_id
 
-      WHERE LOWER(u.role) = 'editor'
+        WHERE LOWER(u.role) = 'editor'
 
-      GROUP BY
-        u.id,
-        u.full_name,
-        u.email,
-        u.mobile,
-        u.joining_date,
-        u.account_status
+        GROUP BY
+          u.id,
+          u.full_name,
+          u.email,
+          u.mobile,
+          u.joining_date,
+          u.account_status
 
-      ORDER BY u.id DESC
-    `);
+        ORDER BY u.id DESC
+      `);
 
-    const editors = result.rows.map((editor) => ({
-      ...editor,
-      id: Number(editor.id),
-      editorCode: `EDT-${String(editor.id).padStart(3, "0")}`,
-      total_reviewed: Number(editor.total_reviewed),
-      approved: Number(editor.approved),
-      rejected: Number(editor.rejected),
-      published: Number(editor.published),
-    }));
-
-    const summary = editors.reduce(
-      (acc, editor) => {
-        acc.totalEditors += 1;
-
-        if (String(editor.status).toLowerCase() === "active") {
-          acc.activeEditors += 1;
-        } else {
-          acc.inactiveEditors += 1;
-        }
-
-        acc.totalReviewed += editor.total_reviewed;
-        acc.totalApproved += editor.approved;
-        acc.totalRejected += editor.rejected;
-
-        return acc;
-      },
-      {
-        totalEditors: 0,
-        activeEditors: 0,
-        inactiveEditors: 0,
-        totalReviewed: 0,
-        totalApproved: 0,
-        totalRejected: 0,
-      }
-    );
-
-    return res.status(200).json({
-      success: true,
-      summary,
-      editors,
-    });
-  } catch (error) {
-    console.error("FETCH EDITORS ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch editors.",
-    });
-  }
-});
-
-// =====================================
-// CHANNEL HEAD - ADD NEW EDITOR
-// =====================================
-app.post("/api/channel-head/editors", async (req, res) => {
-  try {
-    const {
-      full_name,
-      email,
-      mobile,
-      password,
-      joining_date,
-    } = req.body;
-
-    if (
-      typeof full_name !== "string" ||
-      typeof email !== "string" ||
-      typeof mobile !== "string" ||
-      typeof password !== "string" ||
-      !full_name.trim() ||
-      !email.trim() ||
-      !mobile.trim() ||
-      !password
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please fill all required fields.",
-      });
-    }
-
-    const cleanName = full_name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanMobile = mobile.trim();
-
-    if (cleanName.length > 100) {
-      return res.status(400).json({
-        success: false,
-        message: "Name must be 100 characters or fewer.",
-      });
-    }
-
-    if (
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
-      cleanEmail.length > 150
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please enter a valid email address.",
-      });
-    }
-
-    if (!/^\d{10}$/.test(cleanMobile)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please enter a valid 10-digit mobile number.",
-      });
-    }
-
-    const passwordValid =
-      password.length >= 8 &&
-      /[A-Z]/.test(password) &&
-      /[a-z]/.test(password) &&
-      /[0-9]/.test(password) &&
-      /[^A-Za-z0-9]/.test(password);
-
-    if (!passwordValid) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Password must contain at least 8 characters, uppercase, lowercase, number and special character.",
-      });
-    }
-
-    const cleanJoiningDate =
-      joining_date || new Date().toISOString().slice(0, 10);
-
-    if (
-      typeof cleanJoiningDate !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(cleanJoiningDate) ||
-      Number.isNaN(Date.parse(cleanJoiningDate))
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide a valid joining date.",
-      });
-    }
-
-    const existingUser = await pool.query(
-      `SELECT id
-       FROM public.users
-       WHERE LOWER(email) = $1`,
-      [cleanEmail]
-    );
-
-    if (existingUser.rows.length > 0) {
-      return res.status(409).json({
-        success: false,
-        message: "This email is already registered.",
-      });
-    }
-
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    const result = await pool.query(
-      `INSERT INTO public.users
-        (
-          full_name,
-          email,
-          mobile,
-          password_hash,
-          role,
-          joining_date,
-          account_status
-        )
-       VALUES ($1, $2, $3, $4, 'editor', $5, 'Active')
-       RETURNING
-         id,
-         full_name AS name,
-         email,
-         mobile,
-         role,
-         joining_date,
-         account_status AS status`,
-      [
-        cleanName,
-        cleanEmail,
-        cleanMobile,
-        passwordHash,
-        cleanJoiningDate,
-      ]
-    );
-
-    const editor = result.rows[0];
-    await createChannelHeadNotification({
-  title: "New Editor Added",
-  message: `${editor.name} has been added as a new editor.`,
-  category: "Editor Updates",
-  type: "success",
-  details: `Editor: ${editor.name}\nEmail: ${editor.email}`,
-});
-
-    return res.status(201).json({
-      success: true,
-      message: "Editor added successfully.",
-      editor: {
+      const editors = result.rows.map((editor) => ({
         ...editor,
         id: Number(editor.id),
         editorCode: `EDT-${String(editor.id).padStart(3, "0")}`,
-        total_reviewed: 0,
-        approved: 0,
-        rejected: 0,
-        published: 0,
-        avg_review_time: "N/A",
-      },
-    });
-  } catch (error) {
-    console.error("ADD EDITOR ERROR:", error.message);
+        total_reviewed: Number(editor.total_reviewed),
+        approved: Number(editor.approved),
+        rejected: Number(editor.rejected),
+        published: Number(editor.published),
+      }));
 
-    if (error.code === "23505") {
-      return res.status(409).json({
+      const summary = editors.reduce(
+        (acc, editor) => {
+          acc.totalEditors += 1;
+
+          if (String(editor.status).toLowerCase() === "active") {
+            acc.activeEditors += 1;
+          } else {
+            acc.inactiveEditors += 1;
+          }
+
+          acc.totalReviewed += editor.total_reviewed;
+          acc.totalApproved += editor.approved;
+          acc.totalRejected += editor.rejected;
+
+          return acc;
+        },
+        {
+          totalEditors: 0,
+          activeEditors: 0,
+          inactiveEditors: 0,
+          totalReviewed: 0,
+          totalApproved: 0,
+          totalRejected: 0,
+        }
+      );
+
+      return res.status(200).json({
+        success: true,
+        summary,
+        editors,
+      });
+    } catch (error) {
+      console.error("FETCH EDITORS ERROR:", error.message);
+
+      return res.status(500).json({
         success: false,
-        message: "This email is already registered.",
+        message: "Unable to fetch editors.",
       });
     }
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to add editor.",
-    });
   }
-});
+);
+// =====================================
+// CHANNEL HEAD - ADD NEW EDITOR
+// =====================================
+
+app.post(
+  "/api/channel-head/editors",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const {
+        full_name,
+        email,
+        mobile,
+        password,
+        joining_date,
+      } = req.body;
+
+      if (
+        typeof full_name !== "string" ||
+        typeof email !== "string" ||
+        typeof mobile !== "string" ||
+        typeof password !== "string" ||
+        !full_name.trim() ||
+        !email.trim() ||
+        !mobile.trim() ||
+        !password
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please fill all required fields.",
+        });
+      }
+
+      const cleanName = full_name.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanMobile = mobile.trim();
+
+      if (cleanName.length > 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Name must be 100 characters or fewer.",
+        });
+      }
+
+      if (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+        cleanEmail.length > 150
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid email address.",
+        });
+      }
+
+      if (!/^\d{10}$/.test(cleanMobile)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid 10-digit mobile number.",
+        });
+      }
+
+      const passwordValid =
+        password.length >= 8 &&
+        /[A-Z]/.test(password) &&
+        /[a-z]/.test(password) &&
+        /[0-9]/.test(password) &&
+        /[^A-Za-z0-9]/.test(password);
+
+      if (!passwordValid) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Password must contain at least 8 characters, uppercase, lowercase, number and special character.",
+        });
+      }
+
+      const cleanJoiningDate =
+        joining_date || new Date().toISOString().slice(0, 10);
+
+      if (
+        typeof cleanJoiningDate !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(cleanJoiningDate) ||
+        Number.isNaN(Date.parse(cleanJoiningDate))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid joining date.",
+        });
+      }
+
+      const existingUser = await pool.query(
+        `SELECT id
+         FROM public.users
+         WHERE LOWER(email) = $1`,
+        [cleanEmail]
+      );
+
+      if (existingUser.rows.length > 0) {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+
+      const result = await pool.query(
+        `INSERT INTO public.users
+          (
+            full_name,
+            email,
+            mobile,
+            password_hash,
+            role,
+            joining_date,
+            account_status
+          )
+         VALUES ($1, $2, $3, $4, 'editor', $5, 'Active')
+         RETURNING
+           id,
+           full_name AS name,
+           email,
+           mobile,
+           role,
+           joining_date,
+           account_status AS status`,
+        [
+          cleanName,
+          cleanEmail,
+          cleanMobile,
+          passwordHash,
+          cleanJoiningDate,
+        ]
+      );
+
+      const editor = result.rows[0];
+
+      await createChannelHeadNotification({
+        title: "New Editor Added",
+        message: `${editor.name} has been added as a new editor.`,
+        category: "Editor Updates",
+        type: "success",
+        details: `Editor: ${editor.name}\nEmail: ${editor.email}`,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Editor added successfully.",
+        editor: {
+          ...editor,
+          id: Number(editor.id),
+          editorCode: `EDT-${String(editor.id).padStart(3, "0")}`,
+          total_reviewed: 0,
+          approved: 0,
+          rejected: 0,
+          published: 0,
+          avg_review_time: "N/A",
+        },
+      });
+    } catch (error) {
+      console.error("ADD EDITOR ERROR:", error.message);
+
+      if (error.code === "23505") {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to add editor.",
+      });
+    }
+  }
+);
+
+
+app.post(
+  "/api/channel-head/reporters",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const {
+        full_name,
+        email,
+        mobile,
+        password,
+        joining_date,
+      } = req.body;
+
+      if (
+        typeof full_name !== "string" ||
+        typeof email !== "string" ||
+        typeof mobile !== "string" ||
+        typeof password !== "string" ||
+        !full_name.trim() ||
+        !email.trim() ||
+        !mobile.trim() ||
+        !password
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please fill all required fields.",
+        });
+      }
+
+      const cleanName = full_name.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanMobile = mobile.trim();
+
+      if (cleanName.length > 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Name must be 100 characters or fewer.",
+        });
+      }
+
+      if (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) ||
+        cleanEmail.length > 150
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid email address.",
+        });
+      }
+
+      if (!/^\d{10}$/.test(cleanMobile)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid 10-digit mobile number.",
+        });
+      }
+
+      const passwordValid =
+        password.length === 8 &&
+        /[A-Z]/.test(password) &&
+        /[a-z]/.test(password) &&
+        /[0-9]/.test(password) &&
+        /[^A-Za-z0-9]/.test(password);
+
+      if (!passwordValid) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Password must be exactly 8 characters and contain uppercase, lowercase, number and special character.",
+        });
+      }
+
+      const cleanJoiningDate = joining_date;
+
+      if (
+        typeof cleanJoiningDate !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(cleanJoiningDate) ||
+        Number.isNaN(Date.parse(cleanJoiningDate))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid joining date.",
+        });
+      }
+
+      const existingUser = await pool.query(
+        `SELECT id
+         FROM public.users
+         WHERE LOWER(email) = $1`,
+        [cleanEmail]
+      );
+
+      if (existingUser.rows.length > 0) {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+
+      const result = await pool.query(
+        `INSERT INTO public.users
+          (
+            full_name,
+            email,
+            mobile,
+            password_hash,
+            role,
+            joining_date,
+            account_status
+          )
+         VALUES ($1, $2, $3, $4, 'reporter', $5, 'Active')
+         RETURNING
+           id,
+           full_name AS name,
+           email,
+           mobile,
+           role,
+           joining_date,
+           account_status AS status`,
+        [
+          cleanName,
+          cleanEmail,
+          cleanMobile,
+          passwordHash,
+          cleanJoiningDate,
+        ]
+      );
+
+      const reporter = result.rows[0];
+
+      await createChannelHeadNotification({
+        title: "New Reporter Added",
+        message: `${reporter.name} has been added as a new reporter.`,
+        category: "Reporter Updates",
+        type: "success",
+        details: `Reporter: ${reporter.name}\nEmail: ${reporter.email}`,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Reporter added successfully.",
+        reporter: {
+          ...reporter,
+          id: Number(reporter.id),
+          reporterCode: `REP-${String(reporter.id).padStart(3, "0")}`,
+        },
+      });
+    } catch (error) {
+      console.error("ADD REPORTER ERROR:", error.message);
+
+      if (error.code === "23505") {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to add reporter.",
+      });
+    }
+  }
+);
+
 
 // =====================================
 // CHANNEL HEAD - UPDATE EDITOR STATUS
 // =====================================
-app.patch("/api/channel-head/editors/:id/status", async (req, res) => {
-  try {
-    const editorId = validId(req.params.id);
-    const { status } = req.body;
+app.patch(
+  "/api/channel-head/editors/:id/status",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const editorId = validId(req.params.id);
+      const { status } = req.body;
 
-    if (!editorId) {
-      return res.status(400).json({
+      if (!editorId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid editor ID.",
+        });
+      }
+
+      if (!["Active", "Inactive"].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid account status.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET account_status = $1
+         WHERE id = $2
+           AND LOWER(role) = 'editor'
+         RETURNING
+           id,
+           full_name AS name,
+           email,
+           mobile,
+           role,
+           joining_date,
+           account_status AS status`,
+        [status, editorId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Editor not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: `Editor ${status.toLowerCase()} successfully.`,
+        editor: result.rows[0],
+      });
+    } catch (error) {
+      console.error("UPDATE EDITOR STATUS ERROR:", error.message);
+
+      return res.status(500).json({
         success: false,
-        message: "Invalid editor ID.",
+        message: "Unable to update editor status.",
       });
     }
-
-    if (!["Active", "Inactive"].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid account status.",
-      });
-    }
-
-    const result = await pool.query(
-      `UPDATE public.users
-       SET account_status = $1
-       WHERE id = $2
-         AND LOWER(role) = 'editor'
-       RETURNING
-         id,
-         full_name AS name,
-         email,
-         mobile,
-         role,
-         joining_date,
-         account_status AS status`,
-      [status, editorId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Editor not found.",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Editor ${status.toLowerCase()} successfully.`,
-      editor: result.rows[0],
-    });
-  } catch (error) {
-    console.error("UPDATE EDITOR STATUS ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to update editor status.",
-    });
   }
-});
-
+);
 // =====================================
 // CHANNEL HEAD - PERMANENTLY DELETE EDITOR
 // DELETE EDITOR AND ALL DIRECTLY LINKED DATA
 // =====================================
-app.delete("/api/channel-head/editors/:id", async (req, res) => {
-  let client;
+app.delete(
+  "/api/channel-head/editors/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    let client;
 
-  try {
-    const editorId = validId(req.params.id);
+    try {
+      const editorId = validId(req.params.id);
 
-    if (!editorId) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid editor ID.",
-      });
-    }
+      if (!editorId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid editor ID.",
+        });
+      }
 
-    client = await pool.connect();
-    await client.query("BEGIN");
+      client = await pool.connect();
+      await client.query("BEGIN");
 
-    // Verify editor exists and lock the account during deletion
-    const editorResult = await client.query(
-      `SELECT id, full_name
-       FROM public.users
-       WHERE id = $1
-         AND LOWER(role) = 'editor'
-       FOR UPDATE`,
-      [editorId]
-    );
-
-    if (editorResult.rows.length === 0) {
-      await client.query("ROLLBACK");
-
-      return res.status(404).json({
-        success: false,
-        message: "Editor not found.",
-      });
-    }
-
-    const editor = editorResult.rows[0];
-
-    // Find every table having a foreign key referencing users.id
-    const dependencyResult = await client.query(`
-      SELECT DISTINCT
-        child_ns.nspname AS schema_name,
-        child.relname AS table_name,
-        child_att.attname AS column_name
-
-      FROM pg_constraint fk
-
-      JOIN pg_class child
-        ON child.oid = fk.conrelid
-
-      JOIN pg_namespace child_ns
-        ON child_ns.oid = child.relnamespace
-
-      JOIN LATERAL
-        unnest(fk.conkey) WITH ORDINALITY
-        AS child_key(attnum, ord)
-        ON TRUE
-
-      JOIN LATERAL
-        unnest(fk.confkey) WITH ORDINALITY
-        AS parent_key(attnum, ord)
-        ON parent_key.ord = child_key.ord
-
-      JOIN pg_attribute child_att
-        ON child_att.attrelid = child.oid
-       AND child_att.attnum = child_key.attnum
-
-      JOIN pg_attribute parent_att
-        ON parent_att.attrelid = fk.confrelid
-       AND parent_att.attnum = parent_key.attnum
-
-      WHERE fk.contype = 'f'
-        AND fk.confrelid = 'public.users'::regclass
-        AND parent_att.attname = 'id'
-        AND child.relkind IN ('r', 'p')
-        AND NOT (
-          child_ns.nspname = 'public'
-          AND child.relname = 'users'
-        )
-
-      ORDER BY schema_name, table_name, column_name
-    `);
-
-    let deletedRecords = 0;
-
-    // Delete records associated with this editor
-    for (const dependency of dependencyResult.rows) {
-      const schema = `"${dependency.schema_name.replace(/"/g, '""')}"`;
-      const table = `"${dependency.table_name.replace(/"/g, '""')}"`;
-      const column = `"${dependency.column_name.replace(/"/g, '""')}"`;
-
-      const deleteResult = await client.query(
-        `DELETE FROM ${schema}.${table}
-         WHERE ${column} = $1`,
+      const editorResult = await client.query(
+        `SELECT id, full_name
+         FROM public.users
+         WHERE id = $1
+           AND LOWER(role) = 'editor'
+         FOR UPDATE`,
         [editorId]
       );
 
-      deletedRecords += deleteResult.rowCount;
-    }
-
-    // Permanently delete editor account
-    const deleteEditorResult = await client.query(
-      `DELETE FROM public.users
-       WHERE id = $1
-         AND LOWER(role) = 'editor'
-       RETURNING id, full_name`,
-      [editorId]
-    );
-
-    if (deleteEditorResult.rows.length === 0) {
-      throw new Error("Editor account could not be deleted.");
-    }
-
-    await client.query("COMMIT");
-
-    return res.status(200).json({
-      success: true,
-      message: "Editor account and linked records permanently deleted.",
-      deletedEditor: deleteEditorResult.rows[0],
-      deletedLinkedRecords: deletedRecords,
-    });
-
-  } catch (error) {
-    if (client) {
-      try {
+      if (editorResult.rows.length === 0) {
         await client.query("ROLLBACK");
-      } catch (rollbackError) {
-        console.error("EDITOR DELETE ROLLBACK ERROR:", rollbackError.message);
+
+        return res.status(404).json({
+          success: false,
+          message: "Editor not found.",
+        });
+      }
+
+      const editor = editorResult.rows[0];
+
+      const dependencyResult = await client.query(`
+        SELECT DISTINCT
+          child_ns.nspname AS schema_name,
+          child.relname AS table_name,
+          child_att.attname AS column_name
+
+        FROM pg_constraint fk
+
+        JOIN pg_class child
+          ON child.oid = fk.conrelid
+
+        JOIN pg_namespace child_ns
+          ON child_ns.oid = child.relnamespace
+
+        JOIN LATERAL
+          unnest(fk.conkey) WITH ORDINALITY
+          AS child_key(attnum, ord)
+          ON TRUE
+
+        JOIN LATERAL
+          unnest(fk.confkey) WITH ORDINALITY
+          AS parent_key(attnum, ord)
+          ON parent_key.ord = child_key.ord
+
+        JOIN pg_attribute child_att
+          ON child_att.attrelid = child.oid
+         AND child_att.attnum = child_key.attnum
+
+        JOIN pg_attribute parent_att
+          ON parent_att.attrelid = fk.confrelid
+         AND parent_att.attnum = parent_key.attnum
+
+        WHERE fk.contype = 'f'
+          AND fk.confrelid = 'public.users'::regclass
+          AND parent_att.attname = 'id'
+          AND child.relkind IN ('r', 'p')
+          AND NOT (
+            child_ns.nspname = 'public'
+            AND child.relname = 'users'
+          )
+
+        ORDER BY schema_name, table_name, column_name
+      `);
+
+      let deletedRecords = 0;
+
+      for (const dependency of dependencyResult.rows) {
+        const schema = `"${dependency.schema_name.replace(/"/g, '""')}"`;
+        const table = `"${dependency.table_name.replace(/"/g, '""')}"`;
+        const column = `"${dependency.column_name.replace(/"/g, '""')}"`;
+
+        const deleteResult = await client.query(
+          `DELETE FROM ${schema}.${table}
+           WHERE ${column} = $1`,
+          [editorId]
+        );
+
+        deletedRecords += deleteResult.rowCount;
+      }
+
+      const deleteEditorResult = await client.query(
+        `DELETE FROM public.users
+         WHERE id = $1
+           AND LOWER(role) = 'editor'
+         RETURNING id, full_name`,
+        [editorId]
+      );
+
+      if (deleteEditorResult.rows.length === 0) {
+        throw new Error("Editor account could not be deleted.");
+      }
+
+      await client.query("COMMIT");
+
+      return res.status(200).json({
+        success: true,
+        message: "Editor account and linked records permanently deleted.",
+        deletedEditor: deleteEditorResult.rows[0],
+        deletedLinkedRecords: deletedRecords,
+      });
+
+    } catch (error) {
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
+          console.error("EDITOR DELETE ROLLBACK ERROR:", rollbackError.message);
+        }
+      }
+
+      console.error("PERMANENT EDITOR DELETE ERROR:", error.message);
+
+      if (error.code === "23503") {
+        return res.status(409).json({
+          success: false,
+          message:
+            "Editor could not be deleted because another database dependency still exists. No records were deleted.",
+        });
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to permanently delete editor.",
+      });
+
+    } finally {
+      if (client) {
+        client.release();
       }
     }
-
-    console.error("PERMANENT EDITOR DELETE ERROR:", error.message);
-
-    if (error.code === "23503") {
-      return res.status(409).json({
-        success: false,
-        message:
-          "Editor could not be deleted because another database dependency still exists. No records were deleted.",
-      });
-    }
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to permanently delete editor.",
-    });
-
-  } finally {
-    if (client) {
-      client.release();
-    }
   }
-});
-
+);
 
 // =====================================
 // CHANNEL HEAD PROFILE API
