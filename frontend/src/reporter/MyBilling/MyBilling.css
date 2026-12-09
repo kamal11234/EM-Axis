@@ -1,0 +1,219 @@
+
+.mybilling-page {
+  width: 100%;
+  padding: 25px;
+  color: #222;
+  background: #f7f8fc;
+  min-height: 100vh;
+}
+
+.mybilling-header,
+.billing-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mybilling-header h2 {
+  margin: 0;
+  font-size: 25px;
+}
+
+.mybilling-header p {
+  color: #777;
+  margin-top: 7px;
+}
+
+.billing-refresh,
+.billing-view-btn,
+.billing-close {
+  border: none;
+  padding: 10px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.billing-refresh {
+  background: #1b50b0;
+  color: white;
+}
+
+.billing-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin: 25px 0;
+}
+
+.billing-card {
+  background: white;
+  padding: 22px;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+.billing-card span {
+  color: #777;
+  font-size: 14px;
+}
+
+.billing-card h3 {
+  margin: 12px 0 0;
+  color: #1b50b0;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+
+.billing-section {
+  background: white;
+  border-radius: 10px;
+  padding: 22px;
+  margin-top: 25px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.billing-section h3 {
+  margin-top: 0;
+}
+
+.billing-section h4 {
+  margin: 25px 0 12px;
+}
+
+.billing-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.billing-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 850px;
+}
+
+.billing-table th,
+.billing-table td {
+  text-align: left;
+  padding: 13px 12px;
+  border-bottom: 1px solid #eee;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.billing-table th {
+  background: #f2f5fb;
+  color: #333;
+  font-weight: 600;
+}
+
+.billing-view-btn {
+  background: #e8efff;
+  color: #1b50b0;
+}
+
+.billing-status {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  background: #fff3d6;
+  color: #956600;
+}
+
+.billing-status.paid {
+  background: #e3f7e9;
+  color: #16823b;
+}
+
+.billing-status.overdue {
+  background: #ffe5e5;
+  color: #c62828;
+}
+
+.billing-empty,
+.mybilling-loading,
+.billing-loading {
+  text-align: center;
+  padding: 25px;
+  color: #777;
+}
+
+.billing-error {
+  padding: 13px;
+  margin-top: 15px;
+  background: #ffe8e8;
+  color: #b00020;
+  border-radius: 6px;
+}
+
+.billing-details {
+  border: 1px solid #e6eaf2;
+}
+
+.billing-close {
+  background: #eee;
+  color: #333;
+}
+
+.billing-invoice-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 20px;
+  margin: 20px 0;
+}
+
+.billing-invoice-info p {
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+
+.billing-receipt-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 9999;
+}
+
+.billing-receipt {
+  background: white;
+  width: 100%;
+  max-width: 500px;
+  padding: 25px;
+  border-radius: 12px;
+}
+
+.billing-receipt p {
+  padding: 9px 0;
+  border-bottom: 1px solid #eee;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .billing-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .mybilling-page {
+    padding: 15px;
+  }
+
+  .mybilling-header {
+    align-items: flex-start;
+  }
+
+  .billing-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .billing-invoice-info {
+    grid-template-columns: 1fr;
+  }
+}

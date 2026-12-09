@@ -14,6 +14,11 @@ const menuItems = [
     path: "/editor/all-news",
   },
   {
+    label: "My Billing",
+    icon: "💳",
+    path: "/editor/my-billing",
+  },
+  {
     label: "Reporters",
     icon: "👥",
     path: "/editor/reporters",

@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "./billing.css";
 
-const API = "http://localhost:5000/api/channel-head/billing";
-const SELF_API = "http://localhost:5000/api";
+const API = `${
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+}/api/channel-head/billing`;
 
 const money = (amount) =>
   new Intl.NumberFormat("en-IN", {
@@ -15,6 +16,11 @@ const money = (amount) =>
 const getMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const getToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 };
 
 const getMonthLabel = (month) => {
@@ -37,7 +43,7 @@ const formatDate = (date) => {
 const getAuthToken = () => {
   try {
     const user = JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
-    return user.token || "";
+    return user.token || user.accessToken || user.data?.token || "";
   } catch {
     return "";
   }
@@ -45,22 +51,33 @@ const getAuthToken = () => {
 
 const normalizeInvoice = (invoice) => ({
   ...invoice,
-  id: invoice.invoice_id,
-  staffId: invoice.employee_id,
-  staffName: invoice.full_name || invoice.employee_name || invoice.staff_name || "—",
-  role: String(invoice.employee_role || "").toLowerCase() === "reporter"
-    ? "Reporter"
-    : "Editor",
-  month: String(invoice.billing_month || "").slice(0, 7),
-  invoiceDate: invoice.invoice_date,
-  dueDate: invoice.due_date,
-  total: Number(invoice.total_amount || 0),
-  paidAmount: Number(invoice.paid_amount || 0),
+  id: invoice.invoice_id ?? invoice.id,
+  staffId: invoice.employee_id ?? invoice.staffId,
+  staffName:
+    invoice.full_name ||
+    invoice.employee_name ||
+    invoice.staff_name ||
+    invoice.staffName ||
+    "—",
+  role:
+    String(invoice.employee_role || invoice.role || "").toLowerCase() === "reporter"
+      ? "Reporter"
+      : "Editor",
+  month: String(invoice.billing_month || invoice.month || "").slice(0, 7),
+  invoiceDate: invoice.invoice_date || invoice.invoiceDate,
+  dueDate: invoice.due_date || invoice.dueDate,
+  total: Number(invoice.total_amount ?? invoice.total ?? 0),
+  paidAmount: Number(invoice.paid_amount ?? invoice.paidAmount ?? 0),
   remainingAmount: Number(
     invoice.remaining_amount ??
-    Math.max(Number(invoice.total_amount || 0) - Number(invoice.paid_amount || 0), 0)
+      invoice.remainingAmount ??
+      Math.max(
+        Number(invoice.total_amount ?? invoice.total ?? 0) -
+          Number(invoice.paid_amount ?? invoice.paidAmount ?? 0),
+        0
+      )
   ),
-  status: invoice.invoice_status || "Pending",
+  status: invoice.invoice_status || invoice.status || "Pending",
   items: invoice.items || [],
 });
 
@@ -79,7 +96,9 @@ function Billing() {
 
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [payments, setPayments] = useState([]);
+
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(getToday());
   const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
   const [transactionReference, setTransactionReference] = useState("");
 
@@ -88,6 +107,7 @@ function Billing() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
+  // Common authenticated API request
   const request = useCallback(async (url, options = {}) => {
     const token = getAuthToken();
 
@@ -113,6 +133,7 @@ function Billing() {
     return data;
   }, []);
 
+  // Fetch monthly summary
   const fetchSummary = useCallback(async () => {
     const data = await request(
       `${API}/summary?month=${encodeURIComponent(month)}`
@@ -120,6 +141,7 @@ function Billing() {
     setSummary(data.summary || null);
   }, [month, request]);
 
+  // Fetch reporters from database
   const fetchReporters = useCallback(async () => {
     const data = await request(
       `${API}/reporters?month=${encodeURIComponent(month)}`
@@ -127,6 +149,7 @@ function Billing() {
     setReporters(data.reporters || []);
   }, [month, request]);
 
+  // Fetch editors from database
   const fetchEditors = useCallback(async () => {
     const data = await request(
       `${API}/editors?month=${encodeURIComponent(month)}`
@@ -134,13 +157,16 @@ function Billing() {
     setEditors(data.editors || []);
   }, [month, request]);
 
+  // Fetch actual invoices from database
   const fetchInvoices = useCallback(async () => {
     const data = await request(
       `${API}/invoices?month=${encodeURIComponent(month)}`
     );
+
     setInvoices((data.invoices || []).map(normalizeInvoice));
   }, [month, request]);
 
+  // Load all billing data
   const loadBillingData = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -167,6 +193,7 @@ function Billing() {
     await loadBillingData();
   };
 
+  // Generate reporter invoice
   const generateReporterInvoice = async (reporterId) => {
     setActionLoading(true);
     setNotice("");
@@ -190,6 +217,7 @@ function Billing() {
     }
   };
 
+  // Generate editor invoice
   const generateEditorInvoice = async (editorId) => {
     setActionLoading(true);
     setNotice("");
@@ -204,7 +232,12 @@ function Billing() {
         }),
       });
 
-      setNotice(data.message || "Editor invoice generated successfully.");
+      setNotice(
+        data.email_sent === false
+          ? `${data.message} Invoice is saved, but email was not sent.`
+          : data.message || "Editor invoice generated successfully."
+      );
+
       await refreshData();
     } catch (err) {
       setError(err.message);
@@ -213,6 +246,7 @@ function Billing() {
     }
   };
 
+  // Generate all eligible invoices
   const generateAll = async () => {
     setActionLoading(true);
     setNotice("");
@@ -228,8 +262,7 @@ function Billing() {
       const skipped = Number(data.skipped_count || 0);
 
       setNotice(
-        data.message ||
-        `Generated: ${generated}, Skipped: ${skipped}.`
+        data.message || `Generated: ${generated}, Skipped: ${skipped}.`
       );
 
       await refreshData();
@@ -240,19 +273,20 @@ function Billing() {
     }
   };
 
+  // Fetch invoice details and payment history
   const openInvoice = async (invoice) => {
     setActionLoading(true);
     setError("");
     setPayments([]);
     setPaymentAmount("");
+    setPaymentDate(getToday());
     setTransactionReference("");
 
     try {
-      const data = await request(
-        `${API}/invoices/${invoice.id}`
-      );
+      const data = await request(`${API}/invoices/${invoice.id}`);
 
       const invoiceData = data.invoice || data;
+
       const normalized = normalizeInvoice({
         ...invoice,
         ...invoiceData,
@@ -261,18 +295,22 @@ function Billing() {
 
       setSelectedInvoice(normalized);
 
+      const rolePath =
+        normalized.role.toLowerCase() === "reporter"
+          ? "reporters"
+          : "editors";
+
       const paymentsData = await request(
-        `${API}/${normalized.role.toLowerCase()}s/${normalized.staffId}/payments`
+        `${API}/${rolePath}/${normalized.staffId}/payments`
       );
 
       setPayments(
         (paymentsData.payments || []).filter(
-          (payment) => Number(payment.invoice_id) === Number(normalized.id)
+          (payment) =>
+            Number(payment.invoice_id) === Number(normalized.id)
         )
       );
     } catch (err) {
-      // If invoice details are unavailable, still show the invoice
-      // already returned by the invoice-list API.
       setSelectedInvoice(invoice);
       setError(err.message);
     } finally {
@@ -280,6 +318,7 @@ function Billing() {
     }
   };
 
+  // Record payment in database
   const recordPayment = async () => {
     if (!selectedInvoice) return;
 
@@ -290,9 +329,16 @@ function Billing() {
       return;
     }
 
+    if (!paymentDate) {
+      setError("Select payment date.");
+      return;
+    }
+
     if (amount > selectedInvoice.remainingAmount) {
       setError(
-        `Payment cannot exceed remaining amount ${money(selectedInvoice.remainingAmount)}.`
+        `Payment cannot exceed remaining amount ${money(
+          selectedInvoice.remainingAmount
+        )}.`
       );
       return;
     }
@@ -307,24 +353,34 @@ function Billing() {
         body: JSON.stringify({
           invoice_id: Number(selectedInvoice.id),
           paid_amount: amount,
+          payment_date: paymentDate,
           payment_method: paymentMethod,
           transaction_reference: transactionReference.trim() || null,
         }),
       });
 
-      setNotice(data.message || "Payment recorded successfully.");
+      setNotice(
+        data.email_sent === true
+          ? "Payment recorded successfully and notification email sent."
+          : data.email_sent === false
+            ? "Payment recorded successfully, but notification email could not be sent."
+            : data.message || "Payment recorded successfully."
+      );
+
       setPaymentAmount("");
       setTransactionReference("");
 
+      // Refresh database records
       await refreshData();
+
+      // Reopen invoice to fetch updated balance and payment history
       await openInvoice({
         ...selectedInvoice,
-        paidAmount: selectedInvoice.paidAmount + amount,
-        remainingAmount: selectedInvoice.remainingAmount - amount,
-        status:
-          selectedInvoice.remainingAmount - amount <= 0
-            ? "Paid"
-            : selectedInvoice.status,
+        paidAmount: data.total_paid ?? selectedInvoice.paidAmount + amount,
+        remainingAmount:
+          data.remaining_amount ??
+          selectedInvoice.remainingAmount - amount,
+        status: data.invoice_status || selectedInvoice.status,
       });
     } catch (err) {
       setError(err.message);
@@ -333,6 +389,7 @@ function Billing() {
     }
   };
 
+  // Search and filter actual invoices
   const filteredInvoices = useMemo(() => {
     return invoices.filter((invoice) => {
       const text = search.toLowerCase();
@@ -363,6 +420,7 @@ function Billing() {
     0
   );
 
+  // Print invoice using fetched database information
   const printInvoice = (invoice) => {
     const rows = (invoice.items || [])
       .map((item) => {
@@ -436,6 +494,7 @@ function Billing() {
     printWindow.document.close();
   };
 
+  // Reporter and Editor tables
   const renderStaffTable = (people, role) => {
     const isReporter = role === "Reporter";
 
@@ -826,6 +885,7 @@ function Billing() {
                         <button
                           className="payment-btn secondary small"
                           onClick={() => openInvoice(invoice)}
+                          disabled={actionLoading}
                         >
                           View
                         </button>
@@ -966,6 +1026,14 @@ function Billing() {
                   value={paymentAmount}
                   onChange={(event) => setPaymentAmount(event.target.value)}
                   placeholder="Enter amount"
+                />
+
+                <label className="payment-field-label">Payment Date</label>
+                <input
+                  type="date"
+                  value={paymentDate}
+                  max={getToday()}
+                  onChange={(event) => setPaymentDate(event.target.value)}
                 />
 
                 <label className="payment-field-label">Payment Method</label>

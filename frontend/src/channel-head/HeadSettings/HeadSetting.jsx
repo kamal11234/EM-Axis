@@ -1,12 +1,11 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import "./HeadSetting.css";
 
-const defaultSettings = {
-  accountStatus: "Active",
-  email: "neha.patil@emaxis.com",
-  twoFactor: true,
+const API = `${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api`;
 
+const defaultSettings = {
+  twoFactor: false,
   notifications: {
     newNews: true,
     approval: true,
@@ -17,39 +16,130 @@ const defaultSettings = {
     payment: true,
     system: true,
   },
-
   theme: "Light Mode",
   sidebar: "Expanded",
   language: "English",
 };
 
+const getUser = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
+  } catch {
+    return {};
+  }
+};
+
+const getToken = () => {
+  const user = getUser();
+  return user.token || user.accessToken || user.data?.token || "";
+};
+
+function StatusBadge({ status }) {
+  return (
+    <span className={`hs-account-status ${String(status || "Active").toLowerCase()}`}>
+      {status || "Active"}
+    </span>
+  );
+}
+
 function HeadSetting() {
   const [settings, setSettings] = useState(defaultSettings);
+  const [profile, setProfile] = useState(getUser());
   const [savedMessage, setSavedMessage] = useState("");
   const [modal, setModal] = useState("");
+
   const [newEmail, setNewEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("emAxisHeadSettings");
-      if (stored) {
-        const parsed = JSON.parse(stored);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-        setSettings({
-          ...defaultSettings,
-          ...parsed,
-          notifications: {
-            ...defaultSettings.notifications,
-            ...(parsed.notifications || {}),
-          },
-        });
-      }
-    } catch (error) {
-      console.error("Unable to load settings:", error);
+  const email = profile.email || profile.user?.email || "";
+  const accountStatus =
+    profile.account_status || profile.status || "Active";
+
+  const request = useCallback(async (endpoint, options = {}) => {
+    const token = getToken();
+
+    if (!token) {
+      throw new Error("Login session expired. Please login again.");
     }
+
+    const response = await fetch(`${API}${endpoint}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || data.error || "Something went wrong."
+      );
+    }
+
+    return data;
   }, []);
+
+  // Load actual profile and saved settings
+  const fetchSettings = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const user = getUser();
+      setProfile(user);
+
+      // Existing Channel Head profile endpoint
+      const profileResponse = await request(
+        `/channel-head/profile/${user.id}`
+      );
+
+      const actualProfile =
+        profileResponse.profile ||
+        profileResponse.user ||
+        profileResponse.data ||
+        profileResponse;
+
+      setProfile((previous) => ({
+        ...previous,
+        ...actualProfile,
+      }));
+
+      // Settings endpoint
+      const settingsResponse = await request(
+        `/channel-head/settings`
+      );
+
+      const actualSettings =
+        settingsResponse.settings ||
+        settingsResponse.data ||
+        settingsResponse;
+
+      setSettings((previous) => ({
+        ...previous,
+        ...actualSettings,
+        notifications: {
+          ...previous.notifications,
+          ...(actualSettings.notifications || {}),
+        },
+      }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
 
   const updateSetting = (key, value) => {
     setSettings((previous) => ({
@@ -70,24 +160,32 @@ function HeadSetting() {
     setSavedMessage("");
   };
 
-  const saveSettings = () => {
-    try {
-      localStorage.setItem("emAxisHeadSettings", JSON.stringify(settings));
+  // Save preferences to backend
+  const saveSettings = async () => {
+    setSaving(true);
+    setSavedMessage("");
+    setError("");
 
-      // Apply appearance preference to the document.
+    try {
+      await request("/channel-head/settings", {
+        method: "PUT",
+        body: JSON.stringify(settings),
+      });
+
       document.documentElement.setAttribute(
         "data-theme",
         settings.theme === "Dark Mode" ? "dark" : "light"
       );
 
       setSavedMessage("Settings saved successfully!");
-      setTimeout(() => setSavedMessage(""), 3500);
-    } catch (error) {
-      setSavedMessage("Unable to save settings. Please try again.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
-  const resetSettings = () => {
+  const resetSettings = async () => {
     const confirmed = window.confirm(
       "Are you sure you want to reset all settings to default?"
     );
@@ -95,26 +193,69 @@ function HeadSetting() {
     if (!confirmed) return;
 
     setSettings(defaultSettings);
-    localStorage.removeItem("emAxisHeadSettings");
 
-    document.documentElement.setAttribute("data-theme", "light");
-    setSavedMessage("Settings restored to default.");
-    setTimeout(() => setSavedMessage(""), 3500);
+    setSaving(true);
+    setError("");
+
+    try {
+      await request("/channel-head/settings", {
+        method: "PUT",
+        body: JSON.stringify(defaultSettings),
+      });
+
+      document.documentElement.setAttribute("data-theme", "light");
+      setSavedMessage("Settings restored to default.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const changeEmail = () => {
-    if (!newEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+  // Change email through backend
+  const changeEmail = async () => {
+    if (
+      !newEmail.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)
+    ) {
       alert("Please enter a valid email address.");
       return;
     }
 
-    updateSetting("email", newEmail.trim());
-    setNewEmail("");
-    setModal("");
-    setSavedMessage("Email updated. Click Save Changes to save it.");
+    try {
+      await request("/channel-head/profile/email", {
+        method: "PUT",
+        body: JSON.stringify({
+          email: newEmail.trim(),
+        }),
+      });
+
+      setProfile((previous) => ({
+        ...previous,
+        email: newEmail.trim(),
+      }));
+
+      const user = getUser();
+      const updatedUser = {
+        ...user,
+        email: newEmail.trim(),
+      };
+
+      sessionStorage.setItem(
+        "emAxisUser",
+        JSON.stringify(updatedUser)
+      );
+
+      setNewEmail("");
+      setModal("");
+      setSavedMessage("Email updated successfully.");
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
-  const changePassword = () => {
+  // Change password through backend
+  const changePassword = async () => {
     if (password.length < 8) {
       alert("Password must contain at least 8 characters.");
       return;
@@ -125,17 +266,27 @@ function HeadSetting() {
       return;
     }
 
-    setPassword("");
-    setConfirmPassword("");
-    setModal("");
-    alert(
-      "Demo interface: Password change requires backend authentication. No password has been changed."
-    );
+    try {
+      await request("/channel-head/profile/change-password", {
+        method: "PUT",
+        body: JSON.stringify({
+          newPassword: password,
+          confirmPassword,
+        }),
+      });
+
+      setPassword("");
+      setConfirmPassword("");
+      setModal("");
+      setSavedMessage("Password changed successfully.");
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   const downloadAccountData = () => {
     const data = {
-      account: "Channel Head",
+      account: profile,
       settings,
       downloadedAt: new Date().toISOString(),
     };
@@ -149,9 +300,11 @@ function HeadSetting() {
 
     link.href = url;
     link.download = "EM-AXIS-Account-Settings.json";
+
     document.body.appendChild(link);
     link.click();
     link.remove();
+
     URL.revokeObjectURL(url);
   };
 
@@ -233,7 +386,22 @@ function HeadSetting() {
         </div>
       </div>
 
-      {/* SUCCESS MESSAGE */}
+      {loading && (
+        <div className="hs-message">
+          Loading account settings...
+        </div>
+      )}
+
+      {error && (
+        <div className="hs-message">
+          <span>!</span>
+          {error}
+          <button type="button" onClick={fetchSettings}>
+            Retry
+          </button>
+        </div>
+      )}
+
       {savedMessage && (
         <div className="hs-message">
           <span>✓</span>
@@ -258,7 +426,9 @@ function HeadSetting() {
 
             <div className="hs-row-info">
               <h3>Account Email</h3>
-              <p className="hs-email-value">{settings.email}</p>
+              <p className="hs-email-value">
+                {email || "Email not available"}
+              </p>
             </div>
 
             <button
@@ -267,6 +437,18 @@ function HeadSetting() {
             >
               ✎ Change Email
             </button>
+          </div>
+
+          <div className="hs-setting-row">
+            <span className="hs-row-icon blue">♙</span>
+
+            <div className="hs-row-info">
+              <h3>Account Status</h3>
+              <p>
+                Current account status:{" "}
+                <StatusBadge status={accountStatus} />
+              </p>
+            </div>
           </div>
 
           <div className="hs-setting-row">
@@ -309,7 +491,7 @@ function HeadSetting() {
             <span>ⓘ</span>
             <p>
               {settings.twoFactor
-                ? "Your account security preference is enabled."
+                ? "Your two-factor authentication preference is enabled."
                 : "Two-factor authentication preference is currently disabled."}
             </p>
           </div>
@@ -340,7 +522,7 @@ function HeadSetting() {
                 <label className="hs-switch">
                   <input
                     type="checkbox"
-                    checked={settings.notifications[item.key]}
+                    checked={Boolean(settings.notifications[item.key])}
                     onChange={() => updateNotification(item.key)}
                   />
                   <span className="hs-switch-slider" />
@@ -355,8 +537,12 @@ function HeadSetting() {
               {notificationItems.length} notifications enabled
             </span>
 
-            <button className="hs-primary-btn" onClick={saveSettings}>
-              ▣ Save Preferences
+            <button
+              className="hs-primary-btn"
+              onClick={saveSettings}
+              disabled={saving}
+            >
+              {saving ? "Saving..." : "▣ Save Preferences"}
             </button>
           </div>
         </section>
@@ -463,11 +649,9 @@ function HeadSetting() {
 
             <button
               className="hs-outline-btn"
-              onClick={() =>
-                alert(
-                  "Please use the existing Logout option in the sidebar to securely sign out."
-                )
-              }
+              onClick={() => {
+                window.location.href = "/login";
+              }}
             >
               → Logout
             </button>
@@ -478,12 +662,14 @@ function HeadSetting() {
 
             <div className="hs-row-info">
               <h3>Delete Account</h3>
-              <p>Permanently delete your account.</p>
+              <p>Contact your administrator to manage account access.</p>
             </div>
 
             <button
               className="hs-danger-btn"
-              onClick={() => setModal("delete")}
+              onClick={() =>
+                alert("Please contact your administrator for account deletion.")
+              }
             >
               ▤ Delete Account
             </button>
@@ -493,11 +679,19 @@ function HeadSetting() {
 
       {/* BOTTOM ACTIONS */}
       <div className="hs-bottom-actions">
-        <button className="hs-primary-btn hs-save-btn" onClick={saveSettings}>
-          ▣ Save Changes
+        <button
+          className="hs-primary-btn hs-save-btn"
+          onClick={saveSettings}
+          disabled={saving}
+        >
+          {saving ? "Saving..." : "▣ Save Changes"}
         </button>
 
-        <button className="hs-reset-btn" onClick={resetSettings}>
+        <button
+          className="hs-reset-btn"
+          onClick={resetSettings}
+          disabled={saving}
+        >
           ↻ Reset to Default
         </button>
       </div>
@@ -522,7 +716,7 @@ function HeadSetting() {
             {modal === "email" && (
               <div className="hs-modal-body">
                 <label>Current Email</label>
-                <input type="email" value={settings.email} disabled />
+                <input type="email" value={email} disabled />
 
                 <label>New Email Address</label>
                 <input
@@ -540,10 +734,6 @@ function HeadSetting() {
 
             {modal === "password" && (
               <div className="hs-modal-body">
-                <p className="hs-demo-note">
-                  Password updates require backend authentication.
-                </p>
-
                 <label>New Password</label>
                 <input
                   type="password"
@@ -561,7 +751,7 @@ function HeadSetting() {
                 />
 
                 <button className="hs-primary-btn" onClick={changePassword}>
-                  Continue
+                  Update Password
                 </button>
               </div>
             )}
@@ -569,8 +759,7 @@ function HeadSetting() {
             {modal === "delete" && (
               <div className="hs-modal-body">
                 <p className="hs-delete-warning">
-                  Account deletion is a permanent action. This demo interface
-                  cannot delete your actual account.
+                  Account deletion must be handled by an authorized administrator.
                 </p>
 
                 <button className="hs-danger-btn" onClick={closeModal}>
@@ -584,7 +773,5 @@ function HeadSetting() {
     </div>
   );
 }
-
-
 
 export default HeadSetting;

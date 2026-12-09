@@ -24,6 +24,7 @@ import Settings from "./reporter/Settings/Settings";
 import CreateNews from "./reporter/CreateNews/CreateNews";
 import NewsWorkspace from "./reporter/NewsWorkspace/NewsWorkspace";
 import MyNews from "./reporter/mynews/Mynews";
+import MyBilling from "./reporter/MyBilling/MyBilling";
 
 // Reporter layout
 import DashboardLayout from "./layout/DashboardLayout/DashboardLayout";
@@ -263,6 +264,15 @@ function App() {
             }
           />
 
+          <Route
+  path="/reporter/my-billing"
+  element={
+    <ReporterRoute>
+      <MyBilling />
+    </ReporterRoute>
+  }
+/>
+
           {/* EDITOR MODULE */}
           <Route
             path="/editor-dashboard"
@@ -332,6 +342,15 @@ function App() {
             element={
               <EditorRoute>
                 <NewsReview />
+              </EditorRoute>
+            }
+          />
+
+          <Route
+            path="/editor/my-billing"
+            element={
+              <EditorRoute>
+                <MyBilling />
               </EditorRoute>
             }
           />

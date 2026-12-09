@@ -24,6 +24,11 @@ function Sidebar() {
       path: "/reporter/draft",
     },
     {
+      name: "My Billing",
+      icon: "💳",
+      path: "/reporter/my-billing",
+    },
+    {
       name: "Notifications",
       icon: "🔔",
       path: "/reporter/notifications",

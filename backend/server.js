@@ -4344,6 +4344,20 @@ app.post(
       }
 
       const invoice = invoiceResult.rows[0];
+      // Get employee email details
+const employeeResult = await client.query(
+  `SELECT full_name, email
+   FROM users
+   WHERE id = $1
+     AND LOWER(role) = LOWER($2)`,
+  [invoice.employee_id, invoice.employee_role]
+);
+
+if (employeeResult.rows.length === 0) {
+  throw new Error("Employee email details not found.");
+}
+
+const employee = employeeResult.rows[0];
 
       // Calculate previous payments
       const paidResult = await client.query(
@@ -4428,9 +4442,44 @@ app.post(
 
       await client.query("COMMIT");
       transactionStarted = false;
+      let emailSent = false;
+
+try {
+  await mailTransporter.sendMail({
+    from: process.env.SMTP_USER,
+    to: employee.email,
+    subject: "EM-AXIS Payment Confirmation",
+    text: `
+Hello ${employee.full_name},
+
+Your payment has been recorded successfully.
+
+Invoice ID: ${invoice.invoice_id}
+Payment Amount: Rs. ${amount}
+Total Invoice Amount: Rs. ${totalAmount}
+Total Paid: Rs. ${newTotalPaid}
+Remaining Amount: Rs. ${newRemaining}
+Payment Date: ${payment_date}
+Payment Method: ${payment_method}
+Transaction Reference: ${transaction_reference || "N/A"}
+Invoice Status: ${newStatus}
+
+Thank you,
+EM-AXIS Team
+    `
+  });
+
+  emailSent = true;
+} catch (emailError) {
+  console.error("Payment Notification Email Error:", emailError.message);
+}
 
       return res.status(201).json({
-        message: "Payment recorded successfully.",
+        message: emailSent
+  ? "Payment recorded and email sent successfully."
+  : "Payment recorded, but email could not be sent.",
+
+email_sent: emailSent,
         employee_role: invoice.employee_role,
         employee_id: invoice.employee_id,
         payment: paymentResult.rows[0],
@@ -4615,11 +4664,9 @@ app.get("/api/channel-head/billing/editors",
   }
 });
  
-
 // =====================================
 // GENERATE EDITOR SALARY INVOICE API
 // =====================================
-
 
 app.post(
   "/api/channel-head/billing/editors/generate",
@@ -5120,7 +5167,7 @@ app.get("/api/channel-head/billing/invoices",
         i.employee_role,
         u.full_name AS employee_name,
         u.email AS employee_email,
-        i.billing_month,
+        TO_CHAR(i.billing_month, 'YYYY-MM-DD') AS billing_month,
         i.invoice_category,
         i.invoice_date,
         i.due_date,

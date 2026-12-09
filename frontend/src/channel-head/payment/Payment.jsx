@@ -1,90 +1,94 @@
 
-import { useMemo, useState } from "react";
-import HeadLayout from "../../layout/HeadLayout/HeadLayout";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import "./payment.css";
 
-const TRANSACTIONS = [
-  {
-    id: "TXN202604261001",
-    reporter: "Priya Sharma",
-    reporterId: "REP-001",
-    billId: "BILL-2026-017",
-    date: "2026-04-26",
-    time: "11:45 AM",
-    method: "UPI",
-    amount: 9000,
-    status: "Successful",
-  },
-  {
-    id: "TXN202604251002",
-    reporter: "Aman Verma",
-    reporterId: "REP-002",
-    billId: "BILL-2026-016",
-    date: "2026-04-25",
-    time: "04:20 PM",
-    method: "Net Banking",
-    amount: 12000,
-    status: "Pending",
-  },
-  {
-    id: "TXN202604241003",
-    reporter: "Sneha Iyer",
-    reporterId: "REP-003",
-    billId: "BILL-2026-015",
-    date: "2026-04-24",
-    time: "01:15 PM",
-    method: "UPI",
-    amount: 10000,
-    status: "Successful",
-  },
-  {
-    id: "TXN202604231004",
-    reporter: "Vikram Rao",
-    reporterId: "REP-004",
-    billId: "BILL-2026-014",
-    date: "2026-04-23",
-    time: "03:30 PM",
-    method: "Credit Card",
-    amount: 8500,
-    status: "Failed",
-  },
-  {
-    id: "TXN202604221005",
-    reporter: "Kavya Nair",
-    reporterId: "REP-005",
-    billId: "BILL-2026-013",
-    date: "2026-04-22",
-    time: "02:25 PM",
-    method: "UPI",
-    amount: 11000,
-    status: "Successful",
-  },
-  {
-    id: "TXN202604211006",
-    reporter: "Rohan Desai",
-    reporterId: "REP-006",
-    billId: "BILL-2026-012",
-    date: "2026-04-21",
-    time: "12:40 PM",
-    method: "Net Banking",
-    amount: 7500,
-    status: "Pending",
-  },
-];
+const API = `${
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+}/api/channel-head/billing`;
 
 const money = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
-  }).format(amount);
+  }).format(Number(amount || 0));
 
-const formatDate = (date) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", {
+const formatDate = (date) => {
+  if (!date) return "—";
+
+  const value = String(date).slice(0, 10);
+  const [year, month, day] = value.split("-");
+
+  if (!year || !month || !day) return value;
+
+  return new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day)
+  ).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
+};
+
+const formatTime = (date) => {
+  if (!date) return "—";
+
+  const parsed = new Date(date);
+
+  if (Number.isNaN(parsed.getTime())) return "—";
+
+  return parsed.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getAuthToken = () => {
+  try {
+    const user = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "{}"
+    );
+
+    return user.token || user.accessToken || user.data?.token || "";
+  } catch {
+    return "";
+  }
+};
+
+const getPaymentStatus = (payment) => {
+  const status = String(
+    payment.payment_status || payment.status || "Successful"
+  ).toLowerCase();
+
+  if (status === "pending") return "Pending";
+  if (status === "failed") return "Failed";
+
+  return "Successful";
+};
+
+const normalizePayment = (payment, invoice) => {
+  const paymentDate =
+    payment.payment_date ||
+    payment.created_at ||
+    payment.paid_at ||
+    "";
+
+  return {
+    id: payment.payment_id ?? payment.id,
+    reporter: invoice.staffName,
+    reporterId: invoice.staffId,
+    billId: invoice.invoice_number || invoice.id,
+    invoiceId: invoice.id,
+    date: String(paymentDate).slice(0, 10),
+    time: formatTime(paymentDate),
+    method: payment.payment_method || "—",
+    amount: Number(payment.paid_amount || 0),
+    status: getPaymentStatus(payment),
+    reference: payment.transaction_reference || "—",
+  };
+};
 
 function StatusBadge({ status }) {
   const icons = {
@@ -94,35 +98,191 @@ function StatusBadge({ status }) {
   };
 
   return (
-    <span className={`ph-status ${status.toLowerCase()}`}>
-      <span>{icons[status]}</span>
+    <span className={`ph-status ${String(status).toLowerCase()}`}>
+      <span>{icons[status] || "•"}</span>
       {status}
     </span>
   );
 }
 
 function Payment() {
-  const [transactions] = useState(TRANSACTIONS);
-  const [selected, setSelected] = useState(TRANSACTIONS[0]);
+  const [transactions, setTransactions] = useState([]);
+  const [selected, setSelected] = useState(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [methodFilter, setMethodFilter] = useState("All Methods");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(6);
 
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // Authenticated backend request
+  const request = useCallback(async (url) => {
+    const token = getAuthToken();
+
+    if (!token) {
+      throw new Error("Login session expired. Please login again.");
+    }
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || data.error || "Unable to fetch payment records."
+      );
+    }
+
+    return data;
+  }, []);
+
+  // Fetch all invoices and their employee payment histories
+  const fetchPayments = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      // No month filter: request invoice history from backend.
+      const invoiceResponse = await request(`${API}/invoices`);
+
+      const invoiceList = (
+        invoiceResponse.invoices || []
+      ).map((invoice) => ({
+        ...invoice,
+        id: invoice.invoice_id ?? invoice.id,
+        staffId: invoice.employee_id,
+        staffName:
+          invoice.full_name ||
+          invoice.employee_name ||
+          invoice.staff_name ||
+          "—",
+        role:
+          String(invoice.employee_role || "").toLowerCase() === "reporter"
+            ? "reporter"
+            : "editor",
+        invoice_number: invoice.invoice_number,
+      }));
+
+      // One history request per employee and role.
+      const employees = new Map();
+
+      invoiceList.forEach((invoice) => {
+        if (!invoice.staffId || !invoice.id) return;
+
+        const key = `${invoice.role}-${invoice.staffId}`;
+
+        if (!employees.has(key)) {
+          employees.set(key, {
+            staffId: invoice.staffId,
+            role: invoice.role,
+          });
+        }
+      });
+
+      const paymentResults = await Promise.allSettled(
+        Array.from(employees.values()).map(async (employee) => {
+          const rolePath =
+            employee.role === "reporter" ? "reporters" : "editors";
+
+          const response = await request(
+            `${API}/${rolePath}/${employee.staffId}/payments`
+          );
+
+          return {
+            employee,
+            payments: response.payments || [],
+          };
+        })
+      );
+
+      const paymentRecords = [];
+
+      paymentResults.forEach((result) => {
+        if (result.status !== "fulfilled") return;
+
+        const { employee, payments } = result.value;
+
+        payments.forEach((payment) => {
+          const invoice = invoiceList.find(
+            (item) =>
+              Number(item.id) === Number(payment.invoice_id) &&
+              Number(item.staffId) === Number(employee.staffId) &&
+              item.role === employee.role
+          );
+
+          if (!invoice) return;
+
+          paymentRecords.push(normalizePayment(payment, invoice));
+        });
+      });
+
+      // Latest payment first.
+      paymentRecords.sort((a, b) => {
+        const dateCompare = String(b.date).localeCompare(String(a.date));
+
+        if (dateCompare !== 0) return dateCompare;
+
+        return Number(b.id || 0) - Number(a.id || 0);
+      });
+
+      setTransactions(paymentRecords);
+
+      setSelected((previous) => {
+        if (!paymentRecords.length) return null;
+
+        if (previous) {
+          return (
+            paymentRecords.find(
+              (item) => Number(item.id) === Number(previous.id)
+            ) || paymentRecords[0]
+          );
+        }
+
+        return paymentRecords[0];
+      });
+
+      if (paymentResults.some((result) => result.status === "rejected")) {
+        setError(
+          "Some employee payment histories could not be loaded. Please refresh to try again."
+        );
+      }
+    } catch (err) {
+      setError(err.message);
+      setTransactions([]);
+      setSelected(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => {
+    fetchPayments();
+  }, [fetchPayments]);
+
+  // Filter actual database payment records
   const filteredTransactions = useMemo(() => {
     return transactions.filter((item) => {
       const query = search.toLowerCase().trim();
 
       const matchesSearch =
         !query ||
-        item.reporter.toLowerCase().includes(query) ||
-        item.id.toLowerCase().includes(query) ||
-        item.reporterId.toLowerCase().includes(query) ||
-        item.billId.toLowerCase().includes(query);
+        String(item.reporter).toLowerCase().includes(query) ||
+        String(item.id).toLowerCase().includes(query) ||
+        String(item.reporterId).toLowerCase().includes(query) ||
+        String(item.billId).toLowerCase().includes(query) ||
+        String(item.reference).toLowerCase().includes(query);
 
       const matchesStatus =
         statusFilter === "All" || item.status === statusFilter;
@@ -162,6 +322,7 @@ function Payment() {
     currentPage * rowsPerPage
   );
 
+  // Summary values calculated from actual payment records
   const totalPayments = transactions.reduce(
     (sum, item) => sum + item.amount,
     0
@@ -193,6 +354,7 @@ function Payment() {
     setPage(1);
   };
 
+  // Download receipt for an actual recorded payment
   const downloadReceipt = (transaction) => {
     if (!transaction) return;
 
@@ -202,17 +364,17 @@ ELECTRONIC MEDIA AXIS
 PAYMENT RECEIPT
 --------------------------------
 Transaction ID : ${transaction.id}
-Reporter Name  : ${transaction.reporter}
-Reporter ID    : ${transaction.reporterId}
-Bill ID        : ${transaction.billId}
+Employee Name  : ${transaction.reporter}
+Employee ID    : ${transaction.reporterId}
+Invoice Number : ${transaction.billId}
 Payment Date   : ${formatDate(transaction.date)}
 Payment Time   : ${transaction.time}
 Payment Method : ${transaction.method}
+Transaction Ref: ${transaction.reference}
 Amount         : ${money(transaction.amount)}
 Payment Status : ${transaction.status}
 --------------------------------
-This is a demo payment receipt.
-No real payment has been processed.
+This receipt is generated from the recorded EM-AXIS payment history.
 `;
 
     const blob = new Blob([receipt], {
@@ -236,467 +398,483 @@ No real payment has been processed.
     setSelected(transaction);
   };
 
+  const recentTransactions = transactions.slice(0, 3);
+
   return (
-   
-      <div className="payment-history-page">
+    <div className="payment-history-page">
 
-        {/* PAGE HEADING */}
-        <div className="ph-heading">
-          <div className="ph-heading-left">
-            <div className="ph-title-icon">₹</div>
+      {/* PAGE HEADING */}
+      <div className="ph-heading">
+        <div className="ph-heading-left">
+          <div className="ph-title-icon">₹</div>
 
-            <div>
-              <h1>Payment History</h1>
-
-              <p>
-                Track, monitor and manage all reporter payment transactions.
-              </p>
-            </div>
-          </div>
-
-          <div className="ph-heading-right">
-            <span className="ph-live-indicator">
-              <span></span>
-              Transaction Overview
-            </span>
+          <div>
+            <h1>Payment History</h1>
+            <p>
+              Track, monitor and manage all reporter and editor payment transactions.
+            </p>
           </div>
         </div>
 
-        {/* SUMMARY CARDS */}
-        <section className="ph-summary-grid">
+        <div className="ph-heading-right">
+          <button
+            type="button"
+            className="ph-reset-button"
+            onClick={fetchPayments}
+            disabled={loading}
+          >
+            {loading ? "Loading..." : "↻ Refresh"}
+          </button>
 
-          <div className="ph-summary-card blue">
-            <div className="ph-summary-icon">▣</div>
+          <span className="ph-live-indicator">
+            <span></span>
+            Transaction Overview
+          </span>
+        </div>
+      </div>
 
-            <div className="ph-summary-info">
-              <small>TOTAL PAYMENTS</small>
-              <h2>{money(totalPayments)}</h2>
-              <p>All recorded transactions</p>
-            </div>
+      {error && (
+        <div className="payment-notice payment-error">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")}>
+            ×
+          </button>
+        </div>
+      )}
 
-            <div className="ph-summary-arrow">↗</div>
+      {loading && (
+        <p className="payment-loading">Loading payment records...</p>
+      )}
+
+      {/* SUMMARY CARDS */}
+      <section className="ph-summary-grid">
+        <div className="ph-summary-card blue">
+          <div className="ph-summary-icon">▣</div>
+          <div className="ph-summary-info">
+            <small>TOTAL PAYMENTS</small>
+            <h2>{money(totalPayments)}</h2>
+            <p>{transactions.length} recorded transactions</p>
+          </div>
+          <div className="ph-summary-arrow">↗</div>
+        </div>
+
+        <div className="ph-summary-card green">
+          <div className="ph-summary-icon">✓</div>
+          <div className="ph-summary-info">
+            <small>SUCCESSFUL PAYMENTS</small>
+            <h2>{money(successfulTotal)}</h2>
+            <p>
+              {transactions.filter((item) => item.status === "Successful").length}
+              {" "}completed transactions
+            </p>
+          </div>
+          <div className="ph-summary-arrow">↗</div>
+        </div>
+
+        <div className="ph-summary-card orange">
+          <div className="ph-summary-icon">◷</div>
+          <div className="ph-summary-info">
+            <small>PENDING PAYMENTS</small>
+            <h2>{money(pendingTotal)}</h2>
+            <p>
+              {transactions.filter((item) => item.status === "Pending").length}
+              {" "}pending transactions
+            </p>
+          </div>
+          <div className="ph-summary-arrow">↗</div>
+        </div>
+      </section>
+
+      {/* FILTER SECTION */}
+      <section className="ph-filter-card">
+        <div className="ph-filter-title">
+          <div>
+            <h2>Find Transactions</h2>
+            <p>Search and filter your payment records</p>
+          </div>
+          <span className="ph-filter-icon">☷</span>
+        </div>
+
+        <div className="ph-filter-top">
+          <div className="ph-search-box">
+            <span>⌕</span>
+
+            <input
+              type="text"
+              placeholder="Search employee, transaction ID or invoice ID..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setPage(1);
+                }}
+                aria-label="Clear search"
+              >
+                ×
+              </button>
+            )}
           </div>
 
-          <div className="ph-summary-card green">
-            <div className="ph-summary-icon">✓</div>
+          <div className="ph-status-filter">
+            <strong>Payment Status</strong>
 
-            <div className="ph-summary-info">
-              <small>SUCCESSFUL PAYMENTS</small>
-              <h2>{money(successfulTotal)}</h2>
-              <p>Completed transactions</p>
+            <div className="ph-status-tabs">
+              {["All", "Successful", "Pending", "Failed"].map((status) => (
+                <button
+                  type="button"
+                  key={status}
+                  className={statusFilter === status ? "active" : ""}
+                  onClick={() => changeStatus(status)}
+                >
+                  {status}
+                </button>
+              ))}
             </div>
-
-            <div className="ph-summary-arrow">↗</div>
           </div>
 
-          <div className="ph-summary-card orange">
-            <div className="ph-summary-icon">◷</div>
+          <label className="ph-method-filter">
+            <strong>Payment Method</strong>
 
-            <div className="ph-summary-info">
-              <small>PENDING PAYMENTS</small>
-              <h2>{money(pendingTotal)}</h2>
-              <p>Awaiting confirmation</p>
-            </div>
+            <select
+              value={methodFilter}
+              onChange={(e) => {
+                setMethodFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="All Methods">All Methods</option>
+              {[...new Set(transactions.map((item) => item.method))]
+                .filter((method) => method && method !== "—")
+                .map((method) => (
+                  <option key={method} value={method}>
+                    {method}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
 
-            <div className="ph-summary-arrow">↗</div>
-          </div>
+        <div className="ph-filter-bottom">
+          <div className="ph-date-filters">
+            <strong>▦ Date Range</strong>
 
-        </section>
-
-        {/* FILTER SECTION */}
-        <section className="ph-filter-card">
-
-          <div className="ph-filter-title">
-            <div>
-              <h2>Find Transactions</h2>
-              <p>Search and filter your payment records</p>
-            </div>
-
-            <span className="ph-filter-icon">☷</span>
-          </div>
-
-          <div className="ph-filter-top">
-
-            <div className="ph-search-box">
-              <span>⌕</span>
-
+            <label>
+              <span>From</span>
               <input
-                type="text"
-                placeholder="Search reporter, transaction ID or bill ID..."
-                value={search}
+                type="date"
+                value={fromDate}
+                max={toDate || undefined}
                 onChange={(e) => {
-                  setSearch(e.target.value);
+                  setFromDate(e.target.value);
                   setPage(1);
                 }}
               />
-
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setPage(1);
-                  }}
-                  aria-label="Clear search"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-
-            <div className="ph-status-filter">
-              <strong>Payment Status</strong>
-
-              <div className="ph-status-tabs">
-                {["All", "Successful", "Pending", "Failed"].map(
-                  (status) => (
-                    <button
-                      type="button"
-                      key={status}
-                      className={statusFilter === status ? "active" : ""}
-                      onClick={() => changeStatus(status)}
-                    >
-                      {status}
-                    </button>
-                  )
-                )}
-              </div>
-            </div>
-
-            <label className="ph-method-filter">
-              <strong>Payment Method</strong>
-
-              <select
-                value={methodFilter}
-                onChange={(e) => {
-                  setMethodFilter(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option>All Methods</option>
-                <option>UPI</option>
-                <option>Net Banking</option>
-                <option>Credit Card</option>
-              </select>
             </label>
 
+            <label>
+              <span>To</span>
+              <input
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
           </div>
 
-          <div className="ph-filter-bottom">
+          <button
+            type="button"
+            className="ph-reset-button"
+            onClick={resetFilters}
+          >
+            ↻ Reset Filters
+          </button>
+        </div>
+      </section>
 
-            <div className="ph-date-filters">
-              <strong>▦ Date Range</strong>
+      {/* TRANSACTION TABLE */}
+      <section className="ph-table-card">
+        <div className="ph-table-heading">
+          <div className="ph-table-title">
+            <div className="ph-table-title-icon">▤</div>
 
-              <label>
-                <span>From</span>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => {
-                    setFromDate(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </label>
-
-              <label>
-                <span>To</span>
-                <input
-                  type="date"
-                  value={toDate}
-                  min={fromDate || undefined}
-                  onChange={(e) => {
-                    setToDate(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </label>
+            <div>
+              <h2>Transaction Records</h2>
+              <p>Complete history of recorded payments</p>
             </div>
+          </div>
 
-            <button
-              type="button"
-              className="ph-reset-button"
-              onClick={resetFilters}
+          <span className="ph-record-count">
+            {filteredTransactions.length} Transactions
+          </span>
+        </div>
+
+        <div className="ph-table-scroll">
+          <table className="ph-table">
+            <thead>
+              <tr>
+                <th>TRANSACTION ID</th>
+                <th>EMPLOYEE NAME</th>
+                <th>EMPLOYEE ID</th>
+                <th>INVOICE ID</th>
+                <th>PAYMENT DATE</th>
+                <th>PAYMENT METHOD</th>
+                <th>AMOUNT (₹)</th>
+                <th>PAYMENT STATUS</th>
+                <th>ACTIONS</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {paginatedTransactions.map((item) => (
+                <tr
+                  key={item.id}
+                  className={
+                    selected?.id === item.id ? "selected-row" : ""
+                  }
+                  onClick={() => selectTransaction(item)}
+                >
+                  <td>
+                    <strong className="ph-transaction-id">
+                      {item.id}
+                    </strong>
+                  </td>
+
+                  <td>
+                    <strong>{item.reporter}</strong>
+                  </td>
+
+                  <td>{item.reporterId}</td>
+
+                  <td>{item.billId}</td>
+
+                  <td>
+                    <div className="ph-date-cell">
+                      <strong>{formatDate(item.date)}</strong>
+                      <small>{item.time}</small>
+                    </div>
+                  </td>
+
+                  <td>
+                    <span className="ph-method-label">{item.method}</span>
+                  </td>
+
+                  <td>
+                    <strong className="ph-amount">
+                      {money(item.amount)}
+                    </strong>
+                  </td>
+
+                  <td>
+                    <StatusBadge status={item.status} />
+                  </td>
+
+                  <td>
+                    <button
+                      type="button"
+                      className="ph-action-button"
+                      title="View payment details"
+                      aria-label="View payment details"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectTransaction(item);
+                      }}
+                    >
+                      ⋮
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+              {!paginatedTransactions.length && (
+                <tr>
+                  <td colSpan="9" className="ph-empty">
+                    <span>⌕</span>
+                    <strong>
+                      {loading
+                        ? "Loading transactions..."
+                        : "No transactions found"}
+                    </strong>
+                    <p>
+                      {transactions.length
+                        ? "Try changing your search or filters."
+                        : "No payment records are available in the database."}
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* PAGINATION */}
+        <div className="ph-pagination">
+          <div className="ph-pagination-left">
+            <span>Rows per page:</span>
+
+            <select
+              value={rowsPerPage}
+              onChange={(e) => {
+                setRowsPerPage(Number(e.target.value));
+                setPage(1);
+              }}
             >
-              ↻ Reset Filters
-            </button>
+              <option value="6">6</option>
+              <option value="10">10</option>
+              <option value="20">20</option>
+            </select>
 
-          </div>
-        </section>
-
-        {/* TRANSACTION TABLE */}
-        <section className="ph-table-card">
-
-          <div className="ph-table-heading">
-            <div className="ph-table-title">
-              <div className="ph-table-title-icon">▤</div>
-
-              <div>
-                <h2>Transaction Records</h2>
-                <p>Complete history of reporter payments</p>
-              </div>
-            </div>
-
-            <span className="ph-record-count">
-              {filteredTransactions.length} Transactions
+            <span className="ph-showing-text">
+              Showing{" "}
+              {filteredTransactions.length === 0
+                ? 0
+                : (currentPage - 1) * rowsPerPage + 1}
+              –
+              {Math.min(
+                currentPage * rowsPerPage,
+                filteredTransactions.length
+              )}{" "}
+              of {filteredTransactions.length} transactions
             </span>
           </div>
 
-          <div className="ph-table-scroll">
-            <table className="ph-table">
+          <div className="ph-pagination-buttons">
+            <button
+              type="button"
+              disabled={currentPage === 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              ‹ Previous
+            </button>
 
-              <thead>
-                <tr>
-                  <th>TRANSACTION ID</th>
-                  <th>REPORTER NAME</th>
-                  <th>REPORTER ID</th>
-                  <th>BILL ID</th>
-                  <th>PAYMENT DATE</th>
-                  <th>PAYMENT METHOD</th>
-                  <th>AMOUNT (₹)</th>
-                  <th>PAYMENT STATUS</th>
-                  <th>ACTIONS</th>
-                </tr>
-              </thead>
+            <span>{currentPage}</span>
 
-              <tbody>
-                {paginatedTransactions.map((item) => (
-                  <tr
-                    key={item.id}
-                    className={
-                      selected?.id === item.id ? "selected-row" : ""
-                    }
-                    onClick={() => selectTransaction(item)}
-                  >
-                    <td>
-                      <strong className="ph-transaction-id">
-                        {item.id}
-                      </strong>
-                    </td>
-
-                    <td>
-                      <strong>{item.reporter}</strong>
-                    </td>
-
-                    <td>{item.reporterId}</td>
-
-                    <td>{item.billId}</td>
-
-                    <td>
-                      <div className="ph-date-cell">
-                        <strong>{formatDate(item.date)}</strong>
-                        <small>{item.time}</small>
-                      </div>
-                    </td>
-
-                    <td>
-                      <span className="ph-method-label">
-                        {item.method}
-                      </span>
-                    </td>
-
-                    <td>
-                      <strong className="ph-amount">
-                        {money(item.amount)}
-                      </strong>
-                    </td>
-
-                    <td>
-                      <StatusBadge status={item.status} />
-                    </td>
-
-                    <td>
-                      <button
-                        type="button"
-                        className="ph-action-button"
-                        title="View payment details"
-                        aria-label="View payment details"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          selectTransaction(item);
-                        }}
-                      >
-                        ⋮
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {paginatedTransactions.length === 0 && (
-                  <tr>
-                    <td colSpan="9" className="ph-empty">
-                      <span>⌕</span>
-                      <strong>No transactions found</strong>
-                      <p>Try changing your search or filters.</p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-
-            </table>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() =>
+                setPage((p) => Math.min(totalPages, p + 1))
+              }
+            >
+              Next ›
+            </button>
           </div>
+        </div>
+      </section>
 
-          {/* PAGINATION */}
-          <div className="ph-pagination">
+      {/* BOTTOM DETAILS */}
+      <section className="ph-bottom-grid">
+        {/* PAYMENT DETAILS */}
+        <div className="ph-details-card">
+          <div className="ph-bottom-heading">
+            <div className="ph-heading-icon">▤</div>
 
-            <div className="ph-pagination-left">
-              <span>Rows per page:</span>
-
-              <select
-                value={rowsPerPage}
-                onChange={(e) => {
-                  setRowsPerPage(Number(e.target.value));
-                  setPage(1);
-                }}
-              >
-                <option value="6">6</option>
-                <option value="10">10</option>
-                <option value="20">20</option>
-              </select>
-
-              <span className="ph-showing-text">
-                Showing{" "}
-                {filteredTransactions.length === 0
-                  ? 0
-                  : (currentPage - 1) * rowsPerPage + 1}
-                –
-                {Math.min(
-                  currentPage * rowsPerPage,
-                  filteredTransactions.length
-                )}{" "}
-                of {filteredTransactions.length} transactions
-              </span>
+            <div>
+              <h2>Payment Details</h2>
+              <p>Selected transaction information</p>
             </div>
 
-            <div className="ph-pagination-buttons">
-              <button
-                type="button"
-                disabled={currentPage === 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                ‹ Previous
-              </button>
-
-              <span>{currentPage}</span>
-
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() =>
-                  setPage((p) => Math.min(totalPages, p + 1))
-                }
-              >
-                Next ›
-              </button>
-            </div>
-
-          </div>
-        </section>
-
-        {/* BOTTOM DETAILS */}
-        <section className="ph-bottom-grid">
-
-          {/* PAYMENT DETAILS */}
-          <div className="ph-details-card">
-
-            <div className="ph-bottom-heading">
-              <div className="ph-heading-icon">▤</div>
-
-              <div>
-                <h2>Payment Details</h2>
-                <p>Selected transaction information</p>
-              </div>
-
-              {selected && (
-                <span className="ph-detail-tag">Selected</span>
-              )}
-            </div>
-
-            {selected ? (
-              <div className="ph-detail-content">
-
-                <div className="ph-detail-illustration">
-                  ₹
-                </div>
-
-                <div className="ph-detail-column">
-                  <div>
-                    <span>Transaction ID</span>
-                    <strong>{selected.id}</strong>
-                  </div>
-
-                  <div>
-                    <span>Reporter Name</span>
-                    <strong>{selected.reporter}</strong>
-                  </div>
-
-                  <div>
-                    <span>Reporter ID</span>
-                    <strong>{selected.reporterId}</strong>
-                  </div>
-
-                  <div>
-                    <span>Bill ID</span>
-                    <strong>{selected.billId}</strong>
-                  </div>
-                </div>
-
-                <div className="ph-detail-column">
-                  <div>
-                    <span>Payment Amount</span>
-                    <strong>{money(selected.amount)}</strong>
-                  </div>
-
-                  <div>
-                    <span>Payment Method</span>
-                    <strong>{selected.method}</strong>
-                  </div>
-
-                  <div>
-                    <span>Payment Date</span>
-                    <strong>
-                      {formatDate(selected.date)}, {selected.time}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span>Payment Status</span>
-                    <StatusBadge status={selected.status} />
-                  </div>
-                </div>
-
-                <div className="ph-receipt-action">
-                  <button
-                    type="button"
-                    onClick={() => downloadReceipt(selected)}
-                  >
-                    ↓ Download Receipt
-                  </button>
-                </div>
-
-              </div>
-            ) : (
-              <div className="ph-no-selection">
-                Select a transaction to view its details.
-              </div>
+            {selected && (
+              <span className="ph-detail-tag">Selected</span>
             )}
-
           </div>
 
-          {/* RECENT PAYMENTS */}
-          <div className="ph-recent-card">
+          {selected ? (
+            <div className="ph-detail-content">
+              <div className="ph-detail-illustration">₹</div>
 
-            <div className="ph-bottom-heading">
-              <div className="ph-heading-icon">◷</div>
+              <div className="ph-detail-column">
+                <div>
+                  <span>Transaction ID</span>
+                  <strong>{selected.id}</strong>
+                </div>
 
-              <div>
-                <h2>Recent Payments</h2>
-                <p>Latest transaction activity</p>
+                <div>
+                  <span>Employee Name</span>
+                  <strong>{selected.reporter}</strong>
+                </div>
+
+                <div>
+                  <span>Employee ID</span>
+                  <strong>{selected.reporterId}</strong>
+                </div>
+
+                <div>
+                  <span>Invoice ID</span>
+                  <strong>{selected.billId}</strong>
+                </div>
+              </div>
+
+              <div className="ph-detail-column">
+                <div>
+                  <span>Payment Amount</span>
+                  <strong>{money(selected.amount)}</strong>
+                </div>
+
+                <div>
+                  <span>Payment Method</span>
+                  <strong>{selected.method}</strong>
+                </div>
+
+                <div>
+                  <span>Payment Date</span>
+                  <strong>
+                    {formatDate(selected.date)}, {selected.time}
+                  </strong>
+                </div>
+
+                <div>
+                  <span>Transaction Reference</span>
+                  <strong>{selected.reference}</strong>
+                </div>
+
+                <div>
+                  <span>Payment Status</span>
+                  <StatusBadge status={selected.status} />
+                </div>
+              </div>
+
+              <div className="ph-receipt-action">
+                <button
+                  type="button"
+                  onClick={() => downloadReceipt(selected)}
+                >
+                  ↓ Download Receipt
+                </button>
               </div>
             </div>
+          ) : (
+            <div className="ph-no-selection">
+              Select a transaction to view its details.
+            </div>
+          )}
+        </div>
 
-            <div className="ph-recent-list">
-              {transactions.slice(0, 3).map((item) => (
+        {/* RECENT PAYMENTS */}
+        <div className="ph-recent-card">
+          <div className="ph-bottom-heading">
+            <div className="ph-heading-icon">◷</div>
+
+            <div>
+              <h2>Recent Payments</h2>
+              <p>Latest transaction activity</p>
+            </div>
+          </div>
+
+          <div className="ph-recent-list">
+            {recentTransactions.length ? (
+              recentTransactions.map((item) => (
                 <button
                   type="button"
                   className="ph-recent-item"
@@ -704,7 +882,7 @@ No real payment has been processed.
                   onClick={() => selectTransaction(item)}
                 >
                   <div className="ph-recent-avatar">
-                    {item.reporter.charAt(0)}
+                    {String(item.reporter).charAt(0)}
                   </div>
 
                   <div className="ph-recent-info">
@@ -717,22 +895,21 @@ No real payment has been processed.
                     <small>{item.time}</small>
                   </div>
                 </button>
-              ))}
-            </div>
-
+              ))
+            ) : (
+              <p className="ph-empty">
+                No recent payments available.
+              </p>
+            )}
           </div>
-
-        </section>
-
-        {/* DEMO NOTE */}
-        <div className="ph-demo-note">
-          <span>ⓘ</span>
-          This page currently displays sample transaction records for demonstration.
-          No real payment has been processed.
         </div>
+      </section>
 
+      <div className="ph-demo-note">
+        <span>ⓘ</span>
+        Payment history displays recorded transactions retrieved from the EM-AXIS database.
       </div>
-   
+    </div>
   );
 }
 
