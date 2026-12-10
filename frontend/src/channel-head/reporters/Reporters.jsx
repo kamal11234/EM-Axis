@@ -1,5 +1,5 @@
-
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./Reporters.css";
 
 const API_BASE_URL =
@@ -21,9 +21,6 @@ function Reporters() {
   const [updatingId, setUpdatingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
-  const [showProfileModal, setShowProfileModal] = useState(false);
-  const [selectedReporter, setSelectedReporter] = useState(null);
-
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [showReporterPassword, setShowReporterPassword] = useState(false);
@@ -35,6 +32,14 @@ function Reporters() {
     password: "",
     joined: "",
   };
+  const navigate = useNavigate();
+  const today = new Date();
+
+const maxJoiningDate = [
+  today.getFullYear(),
+  String(today.getMonth() + 1).padStart(2, "0"),
+  String(today.getDate()).padStart(2, "0"),
+].join("-");
 
   const [newReporter, setNewReporter] = useState(emptyReporter);
 
@@ -72,11 +77,12 @@ function Reporters() {
   );
 
   const isReporterFormValid =
-    newReporter.name.trim().length > 0 &&
-    isEmailValid &&
-    /^\d{10}$/.test(newReporter.phone.trim()) &&
-    isPasswordValid &&
-    Boolean(newReporter.joined);
+  newReporter.name.trim().length > 0 &&
+  isEmailValid &&
+  /^\d{10}$/.test(newReporter.phone.trim()) &&
+  isPasswordValid &&
+  Boolean(newReporter.joined) &&
+  newReporter.joined <= maxJoiningDate;
 
   // =====================================
   // FETCH REPORTERS
@@ -433,10 +439,14 @@ const response = await fetch(
   // =====================================
 
   const viewReporterProfile = (reporter) => {
-    setSelectedReporter(reporter);
-    setActiveMenu(null);
-    setShowProfileModal(true);
-  };
+  setActiveMenu(null);
+
+  navigate(`/channel-head/reporters/${reporter.id}`, {
+    state: {
+      reporter,
+    },
+  });
+};
 
   // =====================================
   // FORMAT DATE
@@ -873,122 +883,7 @@ const response = await fetch(
           </div>
         </div>
       </section>
-
-      {/* VIEW REPORTER PROFILE MODAL */}
-
-      {showProfileModal && selectedReporter && (
-        <div
-          className="reporter-profile-overlay"
-          onClick={() => setShowProfileModal(false)}
-        >
-          <div
-            className="reporter-profile-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="reporter-profile-header">
-              <div>
-                <h2>Reporter Profile</h2>
-                <p>Complete reporter account information</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="reporter-profile-body">
-              <div className="reporter-profile-top">
-                <div className="reporter-profile-avatar">
-                  {selectedReporter.name
-                    ? selectedReporter.name.charAt(0).toUpperCase()
-                    : "R"}
-                </div>
-
-                <div>
-                  <h3>{selectedReporter.name}</h3>
-                  <p>{selectedReporter.reporterCode}</p>
-
-                  <span
-                    className={`reporter-status-badge ${
-                      selectedReporter.status === "Active"
-                        ? "active"
-                        : "inactive"
-                    }`}
-                  >
-                    <i></i>
-                    {selectedReporter.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="reporter-profile-details">
-                <div className="profile-detail-item">
-                  <span>Email Address</span>
-                  <strong>{selectedReporter.email || "—"}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Contact Number</span>
-                  <strong>{selectedReporter.phone || "—"}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Reporter ID</span>
-                  <strong>{selectedReporter.reporterCode}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Date Joined</span>
-                  <strong>{formatDate(selectedReporter.joined)}</strong>
-                </div>
-              </div>
-
-              <div className="reporter-profile-news">
-                <h3>News Performance</h3>
-
-                <div className="profile-news-grid">
-                  <div>
-                    <span>Total News</span>
-                    <strong>{selectedReporter.total}</strong>
-                  </div>
-
-                  <div>
-                    <span>Published</span>
-                    <strong>{selectedReporter.published}</strong>
-                  </div>
-
-                  <div>
-                    <span>Approved</span>
-                    <strong>{selectedReporter.approved}</strong>
-                  </div>
-
-                  <div>
-                    <span>Pending</span>
-                    <strong>{selectedReporter.pending}</strong>
-                  </div>
-
-                  <div>
-                    <span>Rejected</span>
-                    <strong>{selectedReporter.rejected}</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="reporter-profile-footer">
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(false)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                
 
       {/* ADD REPORTER MODAL */}
 
@@ -1124,9 +1019,11 @@ const response = await fetch(
               <label>
                 Date Joined <span className="required-star">*</span>
               </label>
+
               <input
                 required
                 type="date"
+                max={maxJoiningDate}
                 value={newReporter.joined}
                 onChange={(e) =>
                   setNewReporter({

@@ -56,7 +56,8 @@ import HeadProfile from "./channel-head/head profile/HeadProfile.jsx";
 import HeadSetting from "./channel-head/HeadSettings/HeadSetting.jsx";
 import Billing from "./channel-head/billing/Billing.jsx";
 import ReportsAnalytics from "./channel-head/reports analytics/ReportsAnalytics.jsx";
-
+import ChannelHeadReporterProfile from "./channel-head/reporters/ReporterProfile";
+import ChannelHeadEditorProfile from "./channel-head/editors/EditorProfile";
 
 import "./theme.css";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -394,6 +395,15 @@ function App() {
         }
       />
 
+        <Route
+        path="/channel-head/reporters/:id"
+        element={
+          <ChannelHeadRoute>
+            <ChannelHeadReporterProfile />
+          </ChannelHeadRoute>
+        }
+      />
+
 
         <Route
             path="/channel-head/editors"
@@ -403,7 +413,14 @@ function App() {
               </ChannelHeadRoute>
             }
           />
-
+          <Route
+          path="/channel-head/editors/:id"
+          element={
+            <ChannelHeadRoute>
+              <ChannelHeadEditorProfile />
+            </ChannelHeadRoute>
+          }
+         />
 
           <Route
               path="/channel-head/notifications"

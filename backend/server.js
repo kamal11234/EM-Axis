@@ -482,74 +482,72 @@ app.get("/api/health/db", async (req, res) => {
 });
 
 // Generate One-Time Channel Head Registration Code
-app.post("/api/channel-head/generate-registration-code", async (req, res) => {
-  try {
-    const suppliedSecret = req.headers["x-admin-secret"];
-    const expectedSecret = process.env.CHANNEL_HEAD_ADMIN_SECRET;
 
-    if (
-      !expectedSecret ||
-      typeof suppliedSecret !== "string" ||
-      suppliedSecret.length !== expectedSecret.length ||
-      !crypto.timingSafeEqual(
-        Buffer.from(suppliedSecret),
-        Buffer.from(expectedSecret)
-      )
-    ) {
-      return res.status(403).json({
+app.post(
+  "/api/channel-head/generate-registration-code",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      // Only logged-in Channel Head can generate a code
+      if (
+        String(req.user.role || "").trim().toLowerCase() !== "channel_head"
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Only Channel Head can generate a registration code.",
+        });
+      }
+
+      const registrationCode = crypto.randomBytes(24).toString("hex");
+
+      const codeHash = crypto
+        .createHash("sha256")
+        .update(registrationCode)
+        .digest("hex");
+
+      const client = await pool.connect();
+
+      try {
+        await client.query("BEGIN");
+
+        // Expire all previously unused registration codes
+        await client.query(
+          `UPDATE public.channel_head_registration_codes
+           SET used_at = CURRENT_TIMESTAMP
+           WHERE used_at IS NULL`
+        );
+
+        await client.query(
+          `INSERT INTO public.channel_head_registration_codes
+            (code_hash, expires_at)
+           VALUES ($1, CURRENT_TIMESTAMP + INTERVAL '15 minutes')`,
+          [codeHash]
+        );
+
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: "Registration code generated. Valid for 15 minutes.",
+        registration_code: registrationCode,
+      });
+    } catch (error) {
+      console.error("REGISTRATION CODE ERROR:", error.message);
+
+      return res.status(500).json({
         success: false,
-        message: "Admin authorization failed.",
+        message: "Could not generate registration code.",
       });
     }
-
-    const registrationCode = crypto.randomBytes(24).toString("hex");
-
-    const codeHash = crypto
-      .createHash("sha256")
-      .update(registrationCode)
-      .digest("hex");
-
-    const client = await pool.connect();
-
-    try {
-      await client.query("BEGIN");
-
-      // Expire all previously unused registration codes
-      await client.query(
-        `UPDATE public.channel_head_registration_codes
-         SET used_at = CURRENT_TIMESTAMP
-         WHERE used_at IS NULL`
-      );
-
-      await client.query(
-        `INSERT INTO public.channel_head_registration_codes
-          (code_hash, expires_at)
-         VALUES ($1, CURRENT_TIMESTAMP + INTERVAL '15 minutes')`,
-        [codeHash]
-      );
-
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: "Registration code generated. Valid for 15 minutes.",
-      registration_code: registrationCode,
-    });
-  } catch (error) {
-    console.error("REGISTRATION CODE ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Could not generate registration code.",
-    });
   }
-});
+);
+
 // =====================================
 // REGISTRATION API
 // NEW REPORTER = INACTIVE
@@ -2386,6 +2384,135 @@ app.get(
 );
 
 // =====================================
+// CHANNEL HEAD - GET SINGLE REPORTER PROFILE
+// =====================================
+
+app.get(
+  "/api/reporters/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const reporterId = validId(req.params.id);
+
+      if (!reporterId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid reporter ID.",
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT
+          id,
+          full_name,
+          email,
+          mobile,
+          gender,
+          date_of_birth,
+          address,
+          joining_date,
+          account_status,
+          profile_image,
+          created_at
+         FROM public.users
+         WHERE id = $1
+           AND LOWER(role) = 'reporter'
+           AND LOWER(COALESCE(account_status, 'Inactive')) <> 'deleted'`,
+        [reporterId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Reporter not found.",
+        });
+      }
+
+      const reporter = result.rows[0];
+
+      return res.status(200).json({
+        success: true,
+        reporter: {
+          ...reporter,
+          reporterCode: `REP-${String(reporter.id).padStart(3, "0")}`,
+        },
+      });
+    } catch (error) {
+      console.error("FETCH REPORTER PROFILE ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch reporter profile.",
+      });
+    }
+  }
+);
+
+// =====================================
+// CHANNEL HEAD - TOP PERFORMING EDITORS
+// =====================================
+
+app.get("/api/channel-head/top-editors", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        u.id,
+        u.full_name AS name,
+
+        COUNT(DISTINCT nr.news_id)::int AS total,
+
+        COUNT(DISTINCT nr.news_id) FILTER (
+          WHERE LOWER(nr.status) = 'approved'
+        )::int AS approved,
+
+        COUNT(DISTINCT nr.news_id) FILTER (
+          WHERE LOWER(nr.status) = 'published'
+        )::int AS published
+
+      FROM public.users u
+
+      LEFT JOIN public.news_reviews nr
+        ON nr.editor_id = u.id
+
+      WHERE LOWER(u.role) = 'editor'
+
+      GROUP BY
+        u.id,
+        u.full_name
+
+      ORDER BY
+        published DESC,
+        approved DESC,
+        total DESC
+
+      LIMIT 3
+    `);
+
+    const editors = result.rows.map((editor) => ({
+      id: Number(editor.id),
+      name: editor.name,
+      total: Number(editor.total),
+      approved: Number(editor.approved),
+      published: Number(editor.published),
+    }));
+
+    return res.status(200).json({
+      success: true,
+      editors,
+    });
+
+  } catch (error) {
+    console.error("TOP EDITORS ERROR:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch top performing editors.",
+    });
+  }
+});
+
+// =====================================
 // CHANNEL HEAD - NEWS ACTIVITY API
 // WEEKLY / MONTHLY
 // =====================================
@@ -3303,6 +3430,149 @@ app.get("/api/channel-head/reports-analytics", async (req, res) => {
     });
   }
 });
+// =====================================
+// CHANNEL HEAD - SINGLE EDITOR PROFILE
+// WITH ALL REVIEWED NEWS
+// =====================================
+
+app.get(
+  "/api/channel-head/editors/:id/profile",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const editorId = validId(req.params.id);
+
+      if (!editorId) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid editor ID.",
+        });
+      }
+
+      // 1. EDITOR PROFILE
+      const editorResult = await pool.query(
+        `SELECT
+          id,
+          full_name,
+          email,
+          mobile,
+          role,
+          account_status,
+          joining_date,
+          created_at,
+          date_of_birth,
+          address,
+          gender,
+          profile_image
+         FROM public.users
+         WHERE id = $1
+           AND LOWER(role) = 'editor'`,
+        [editorId]
+      );
+
+      if (editorResult.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Editor not found.",
+        });
+      }
+
+      // 2. ALL NEWS REVIEWED BY THIS EDITOR
+      // Latest review record for each news item
+
+      const newsResult = await pool.query(
+        `SELECT DISTINCT ON (n.id)
+          n.id AS news_id,
+
+          COALESCE(
+            to_jsonb(n)->>'title',
+            to_jsonb(n)->>'news_title',
+            to_jsonb(n)->>'headline',
+            n.news_slug,
+            'Untitled News'
+          ) AS news_title,
+
+          n.news_slug,
+          n.news_format,
+          n.status AS current_news_status,
+          n.created_at AS news_created_at,
+          n.updated_at AS news_updated_at,
+          n.reporter_id,
+
+          reporter.full_name AS reporter_name,
+
+          nr.status AS review_status,
+          nr.reviewed_at,
+          nr.editor_feedback
+
+         FROM public.news_reviews nr
+
+         INNER JOIN public.news n
+           ON n.id = nr.news_id
+
+         LEFT JOIN public.users reporter
+           ON reporter.id = n.reporter_id
+
+         WHERE nr.editor_id = $1
+
+         ORDER BY
+           n.id,
+           nr.reviewed_at DESC NULLS LAST,
+           nr.id DESC`,
+        [editorId]
+      );
+
+      // 3. SORT LATEST REVIEW FIRST
+      const reviewedNews = newsResult.rows.sort(
+        (a, b) =>
+          new Date(b.reviewed_at || 0) -
+          new Date(a.reviewed_at || 0)
+      );
+
+      // 4. SUMMARY
+      const summary = {
+        totalReviewed: reviewedNews.length,
+
+        approved: reviewedNews.filter(
+          (item) =>
+            String(item.review_status || "").toLowerCase() === "approved"
+        ).length,
+
+        rejected: reviewedNews.filter(
+          (item) =>
+            String(item.review_status || "").toLowerCase() === "rejected"
+        ).length,
+
+        published: reviewedNews.filter(
+          (item) =>
+            String(item.current_news_status || "").toLowerCase() === "published"
+        ).length,
+
+        pending: reviewedNews.filter(
+          (item) =>
+            String(item.review_status || "").toLowerCase() === "pending"
+        ).length,
+      };
+
+      // 5. RESPONSE
+      return res.status(200).json({
+        success: true,
+        editor: editorResult.rows[0],
+        reviewedNews,
+        summary,
+      });
+
+    } catch (error) {
+      console.error("EDITOR PROFILE ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch editor profile.",
+      });
+    }
+  }
+);
 
 // =====================================
 // CHANNEL HEAD - FETCH ALL EDITORS

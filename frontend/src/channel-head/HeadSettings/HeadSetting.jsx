@@ -56,6 +56,12 @@ function HeadSetting() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  // Channel Head registration code states
+  const [registrationCode, setRegistrationCode] = useState("");
+  const [generatingCode, setGeneratingCode] = useState(false);
+  const [codeMessage, setCodeMessage] = useState("");
+  const [codeError, setCodeError] = useState("");
+
   const email = profile.email || profile.user?.email || "";
   const accountStatus =
     profile.account_status || profile.status || "Active";
@@ -209,6 +215,55 @@ function HeadSetting() {
       setError(err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Generate new Channel Head registration code
+  const generateRegistrationCode = async () => {
+    const confirmed = window.confirm(
+      "Generate a new Channel Head registration code? Any previous unused code will become invalid."
+    );
+
+    if (!confirmed) return;
+
+    setGeneratingCode(true);
+    setRegistrationCode("");
+    setCodeMessage("");
+    setCodeError("");
+
+    try {
+      const response = await request(
+        "/channel-head/generate-registration-code",
+        {
+          method: "POST",
+        }
+      );
+
+      if (!response.registration_code) {
+        throw new Error("Registration code was not received.");
+      }
+
+      setRegistrationCode(response.registration_code);
+      setCodeMessage(
+        "Registration code generated successfully. It is valid for 15 minutes."
+      );
+    } catch (err) {
+      setCodeError(err.message);
+    } finally {
+      setGeneratingCode(false);
+    }
+  };
+
+  // Copy registration code
+  const copyRegistrationCode = async () => {
+    try {
+      await navigator.clipboard.writeText(registrationCode);
+      setCodeMessage("Registration code copied successfully!");
+      setCodeError("");
+    } catch {
+      setCodeError(
+        "Unable to copy code. Please copy it manually."
+      );
     }
   };
 
@@ -450,6 +505,97 @@ function HeadSetting() {
               </p>
             </div>
           </div>
+
+          {/* CHANNEL HEAD REPLACEMENT */}
+          <div className="hs-setting-row hs-channel-replacement-row">
+            <span className="hs-row-icon blue">🔑</span>
+
+            <div className="hs-row-info">
+              <h3>Channel Head Replacement</h3>
+              <p>
+                Generate a one-time registration code for the next
+                Channel Head.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="hs-outline-btn"
+              onClick={generateRegistrationCode}
+              disabled={generatingCode}
+            >
+              {generatingCode ? "Generating..." : "Generate New Code"}
+            </button>
+          </div>
+
+          {codeError && (
+            <div className="hs-message">
+              <span>!</span>
+              {codeError}
+            </div>
+          )}
+
+          {registrationCode && (
+            <div
+              style={{
+                background: "#f0f5ff",
+                border: "1px solid #c6d8ff",
+                borderRadius: "10px",
+                padding: "16px",
+                margin: "12px 0",
+              }}
+            >
+              <h3
+                style={{
+                  marginBottom: "10px",
+                  color: "#1b50b0",
+                }}
+              >
+                New Channel Head Registration Code
+              </h3>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: "10px",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <code
+                  style={{
+                    background: "#fff",
+                    padding: "10px",
+                    borderRadius: "6px",
+                    overflowWrap: "anywhere",
+                    flex: "1",
+                    color: "#222",
+                  }}
+                >
+                  {registrationCode}
+                </code>
+
+                <button
+                  type="button"
+                  className="hs-primary-btn"
+                  onClick={copyRegistrationCode}
+                >
+                  Copy Code
+                </button>
+              </div>
+
+              <p style={{ marginTop: "10px", color: "#555" }}>
+                This code expires in 15 minutes and can only be used once.
+              </p>
+            </div>
+          )}
+
+          {codeMessage && (
+            <div className="hs-message">
+              <span>✓</span>
+              {codeMessage}
+            </div>
+          )}
 
           <div className="hs-setting-row">
             <span className="hs-row-icon blue">♙</span>

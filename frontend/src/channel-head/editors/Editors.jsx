@@ -1,11 +1,12 @@
-
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./Editors.css";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function Editors() {
+   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
   const [dateJoined, setDateJoined] = useState("");
@@ -21,9 +22,7 @@ function Editors() {
   const [deletingId, setDeletingId] = useState(null);
 
   const [showModal, setShowModal] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
-  const [selectedEditor, setSelectedEditor] = useState(null);
-
+ 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -35,7 +34,7 @@ function Editors() {
     password: "",
     joined: "",
   };
-
+  const today = new Date().toLocaleDateString("en-CA");
   const [newEditor, setNewEditor] = useState(emptyEditor);
 
   // =====================================
@@ -91,11 +90,12 @@ function Editors() {
   );
 
   const isEditorFormValid =
-    newEditor.name.trim().length > 0 &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim()) &&
-    /^\d{10}$/.test(newEditor.phone.trim()) &&
-    isPasswordValid &&
-    newEditor.joined.trim().length > 0;
+  newEditor.name.trim().length > 0 &&
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim()) &&
+  /^\d{10}$/.test(newEditor.phone.trim()) &&
+  isPasswordValid &&
+  Boolean(newEditor.joined) &&
+  newEditor.joined <= today;
 
   // =====================================
   // FETCH EDITORS
@@ -469,10 +469,14 @@ function Editors() {
   // =====================================
 
   const viewEditorProfile = (editor) => {
-    setSelectedEditor(editor);
-    setActiveMenu(null);
-    setShowProfileModal(true);
-  };
+  setActiveMenu(null);
+
+  navigate(`/channel-head/editors/${editor.id}`, {
+    state: {
+      editor,
+    },
+  });
+};
 
   // =====================================
   // FORMAT DATE
@@ -966,129 +970,7 @@ function Editors() {
         </div>
       </section>
 
-      {/* VIEW EDITOR PROFILE MODAL */}
-
-      {showProfileModal && selectedEditor && (
-        <div
-          className="reporter-profile-overlay"
-          onClick={() => setShowProfileModal(false)}
-        >
-          <div
-            className="reporter-profile-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-
-            <div className="reporter-profile-header">
-              <div>
-                <h2>Editor Profile</h2>
-                <p>Complete editor account information</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(false)}
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="reporter-profile-body">
-
-              <div className="reporter-profile-top">
-                <div className="reporter-profile-avatar">
-                  {selectedEditor.name
-                    ? selectedEditor.name.charAt(0).toUpperCase()
-                    : "E"}
-                </div>
-
-                <div>
-                  <h3>{selectedEditor.name}</h3>
-                  <p>{selectedEditor.editorCode}</p>
-
-                  <span
-                    className={`reporter-status-badge ${
-                      selectedEditor.status === "Active"
-                        ? "active"
-                        : "inactive"
-                    }`}
-                  >
-                    <i></i>
-                    {selectedEditor.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="reporter-profile-details">
-
-                <div className="profile-detail-item">
-                  <span>Email Address</span>
-                  <strong>{selectedEditor.email || "—"}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Contact Number</span>
-                  <strong>{selectedEditor.phone || "—"}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Editor ID</span>
-                  <strong>{selectedEditor.editorCode}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Date Joined</span>
-                  <strong>{formatDate(selectedEditor.joined)}</strong>
-                </div>
-
-                <div className="profile-detail-item">
-                  <span>Average Review Time</span>
-                  <strong>{selectedEditor.avgReviewTime}</strong>
-                </div>
-
-              </div>
-
-              <div className="reporter-profile-news">
-                <h3>News Performance</h3>
-
-                <div className="profile-news-grid">
-
-                  <div>
-                    <span>Total Reviewed</span>
-                    <strong>{selectedEditor.totalReviewed}</strong>
-                  </div>
-
-                  <div>
-                    <span>Approved</span>
-                    <strong>{selectedEditor.approved}</strong>
-                  </div>
-
-                  <div>
-                    <span>Rejected</span>
-                    <strong>{selectedEditor.rejected}</strong>
-                  </div>
-
-                  <div>
-                    <span>Published</span>
-                    <strong>{selectedEditor.published}</strong>
-                  </div>
-
-                </div>
-              </div>
-
-            </div>
-
-            <div className="reporter-profile-footer">
-              <button
-                type="button"
-                onClick={() => setShowProfileModal(false)}
-              >
-                Close
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
+    
 
       {/* ADD EDITOR MODAL */}
 
@@ -1214,19 +1096,21 @@ function Editors() {
               </div>
 
               <label>
-                Date Joined <span className="required-star">*</span>
-              </label>
-              <input
-                required
-                type="date"
-                value={newEditor.joined}
-                onChange={(e) =>
-                  setNewEditor({
-                    ...newEditor,
-                    joined: e.target.value,
-                  })
-                }
-              />
+                  Date Joined <span className="required-star">*</span>
+                </label>
+
+                <input
+                  required
+                  type="date"
+                  max={today}
+                  value={newEditor.joined}
+                  onChange={(e) =>
+                    setNewEditor({
+                      ...newEditor,
+                      joined: e.target.value,
+                    })
+                  }
+                />
 
               <div className="reporter-modal-actions">
 

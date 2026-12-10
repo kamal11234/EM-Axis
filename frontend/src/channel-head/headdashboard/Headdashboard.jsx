@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import headbanner2 from "../../assets/headbanner2.png";
@@ -35,16 +36,15 @@ function Headdashboard() {
   });
 
   const [chartLoading, setChartLoading] = useState(true);
-
   const [statusData, setStatusData] = useState([]);
   const [statusTotal, setStatusTotal] = useState(0);
   const [statusLoading, setStatusLoading] = useState(true);
-
   const [news, setNews] = useState([]);
   const [newsLoading, setNewsLoading] = useState(true);
-
   const [reporters, setReporters] = useState([]);
   const [reportersLoading, setReportersLoading] = useState(true);
+  const [editors, setEditors] = useState([]);
+  const [editorsLoading, setEditorsLoading] = useState(true);
 
   const currentDate = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
@@ -60,7 +60,6 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/dashboard-stats`
         );
-
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -75,30 +74,10 @@ function Headdashboard() {
         } = data.stats;
 
         setStats([
-          {
-            title: "Total Reporters",
-            value: total_reporters,
-            icon: "👥",
-            color: "blue"
-          },
-          {
-            title: "Total Editors",
-            value: total_editors,
-            icon: "📝",
-            color: "purple"
-          },
-          {
-            title: "Total News Submitted",
-            value: total_news_submitted,
-            icon: "▤",
-            color: "green"
-          },
-          {
-            title: "Total Published News",
-            value: total_published_news,
-            icon: "✓",
-            color: "orange"
-          }
+          { title: "Total Reporters", value: total_reporters, icon: "👥", color: "blue" },
+          { title: "Total Editors", value: total_editors, icon: "📝", color: "purple" },
+          { title: "Total News Submitted", value: total_news_submitted, icon: "▤", color: "green" },
+          { title: "Total Published News", value: total_published_news, icon: "✓", color: "orange" }
         ]);
       } catch (error) {
         console.error("Dashboard Stats Error:", error);
@@ -120,7 +99,6 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/news-activity?period=${period}`
         );
-
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -130,7 +108,6 @@ function Headdashboard() {
         setChart(data.activity);
       } catch (error) {
         console.error("News Activity Error:", error);
-
         setChart({
           labels: [],
           submitted: [],
@@ -154,7 +131,6 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/news-status`
         );
-
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -192,10 +168,7 @@ function Headdashboard() {
 
         setNews(
           actualNews
-            .sort(
-              (a, b) =>
-                new Date(b.created_at) - new Date(a.created_at)
-            )
+            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
             .slice(0, 5)
         );
       } catch (error) {
@@ -230,9 +203,7 @@ function Headdashboard() {
           const publishedDifference =
             Number(b.published || 0) - Number(a.published || 0);
 
-          if (publishedDifference !== 0) {
-            return publishedDifference;
-          }
+          if (publishedDifference !== 0) return publishedDifference;
 
           return Number(b.total || 0) - Number(a.total || 0);
         });
@@ -249,11 +220,55 @@ function Headdashboard() {
     fetchTopReporters();
   }, []);
 
+  // Fetch Top Performing Editors
+  useEffect(() => {
+    const fetchTopEditors = async () => {
+      setEditorsLoading(true);
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/channel-head/top-editors`
+        );
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Failed to fetch top editors");
+        }
+
+        const actualEditors = Array.isArray(data.editors)
+          ? data.editors
+          : [];
+
+        const sortedEditors = [...actualEditors].sort((a, b) => {
+          const publishedDifference =
+            Number(b.published || 0) - Number(a.published || 0);
+
+          if (publishedDifference !== 0) return publishedDifference;
+
+          const approvedDifference =
+            Number(b.approved || 0) - Number(a.approved || 0);
+
+          if (approvedDifference !== 0) return approvedDifference;
+
+          return Number(b.total || 0) - Number(a.total || 0);
+        });
+
+        setEditors(sortedEditors.slice(0, 3));
+      } catch (error) {
+        console.error("Top Editors Error:", error);
+        setEditors([]);
+      } finally {
+        setEditorsLoading(false);
+      }
+    };
+
+    fetchTopEditors();
+  }, []);
+
   const formatDate = (dateValue) => {
     if (!dateValue) return "—";
 
     const date = new Date(dateValue);
-
     if (Number.isNaN(date.getTime())) return "—";
 
     return date.toLocaleString("en-IN", {
@@ -274,7 +289,7 @@ function Headdashboard() {
   };
 
   const getInitials = (name) => {
-    if (!name) return "R";
+    if (!name) return "U";
 
     return name
       .trim()
@@ -323,9 +338,7 @@ function Headdashboard() {
   };
 
   const donutGradient = (() => {
-    if (statusTotal === 0) {
-      return "#e5eaf2 0% 100%";
-    }
+    if (statusTotal === 0) return "#e5eaf2 0% 100%";
 
     let currentPercentage = 0;
 
@@ -348,21 +361,12 @@ function Headdashboard() {
   return (
     <div className="ch-dashboard">
 
-      {/* Welcome Banner - Background Image */}
+      {/* Welcome Banner */}
       <section
         className="ch-welcome-banner"
         style={{
-          backgroundImage: `
-            linear-gradient(
-              90deg,
-              rgba(201, 220, 251, 1) 0%,
-              rgba(201, 220, 251, 0.95) 30%,
-              rgba(201, 220, 251, 0.55) 55%,
-              rgba(201, 220, 251, 0.05) 100%
-            ),
-            url(${headbanner2})
-          `
-        }}
+            backgroundImage: `url(${headbanner2})`
+                }}
       >
         <div className="welcome-content">
           <h1>Welcome back, Channel Head!</h1>
@@ -431,31 +435,16 @@ function Headdashboard() {
           </div>
 
           <div className="chart-legend">
-            <span>
-              <i className="legend-blue"></i>
-              Submitted News
-            </span>
-
-            <span>
-              <i className="legend-green"></i>
-              Approved News
-            </span>
-
-            <span>
-              <i className="legend-purple"></i>
-              Published News
-            </span>
+            <span><i className="legend-blue"></i>Submitted News</span>
+            <span><i className="legend-green"></i>Approved News</span>
+            <span><i className="legend-purple"></i>Published News</span>
           </div>
 
           <div className="line-chart">
             {chartLoading ? (
-              <p className="chart-message">
-                Loading news activity...
-              </p>
+              <p className="chart-message">Loading news activity...</p>
             ) : chart.labels.length === 0 ? (
-              <p className="chart-message">
-                No news activity available.
-              </p>
+              <p className="chart-message">No news activity available.</p>
             ) : (
               <svg
                 viewBox="0 0 810 205"
@@ -465,9 +454,7 @@ function Headdashboard() {
               >
                 {[0, 1, 2, 3, 4].map((i) => {
                   const y = 15 + i * 37.5;
-                  const value = Math.round(
-                    chartMax * (1 - i / 4)
-                  );
+                  const value = Math.round(chartMax * (1 - i / 4));
 
                   return (
                     <g key={i}>
@@ -479,7 +466,6 @@ function Headdashboard() {
                         stroke="#e5eaf2"
                         strokeWidth="1"
                       />
-
                       <text
                         x="25"
                         y={y + 4}
@@ -506,7 +492,6 @@ function Headdashboard() {
                         stroke="#edf0f5"
                         strokeWidth="1"
                       />
-
                       <text
                         x={x}
                         y="190"
@@ -563,9 +548,7 @@ function Headdashboard() {
                 }}
               >
                 <div className="donut-center">
-                  <h2>
-                    {statusLoading ? "..." : statusTotal}
-                  </h2>
+                  <h2>{statusLoading ? "..." : statusTotal}</h2>
                   <span>Total</span>
                 </div>
               </div>
@@ -573,13 +556,9 @@ function Headdashboard() {
 
             <div className="status-legend">
               {statusLoading ? (
-                <p className="chart-message">
-                  Loading status...
-                </p>
+                <p className="chart-message">Loading status...</p>
               ) : statusData.length === 0 ? (
-                <p className="chart-message">
-                  No status data available.
-                </p>
+                <p className="chart-message">No status data available.</p>
               ) : (
                 statusData.map((item) => (
                   <div className="status-row" key={item.label}>
@@ -595,10 +574,8 @@ function Headdashboard() {
         </div>
       </section>
 
-      {/* Bottom Section */}
-      <section className="ch-bottom-grid">
-
-        {/* Recent News Activity */}
+      {/* Recent News Activity - Full Width */}
+      <section className="ch-recent-section">
         <div className="ch-panel recent-news-panel">
           <div className="ch-panel-heading">
             <h3>
@@ -650,22 +627,18 @@ function Headdashboard() {
                       <td>{item.format || "—"}</td>
                       <td>{formatDate(item.created_at)}</td>
                       <td>—</td>
-
                       <td>
-                        <span
-                          className={`news-status ${getStatusClass(item.status)}`}
-                        >
+                        <span className={`news-status ${getStatusClass(item.status)}`}>
                           <i></i>
                           {item.status || "Unknown"}
                         </span>
                       </td>
-
                       <td>
                         <button
                           type="button"
                           className="view-btn"
-                          title="News ID: "
-                          disabled
+                          title={`News ID: ${item.id}`}
+                          onClick={() => navigate("/channel-head/all-news")}
                         >
                           ◉ View
                         </button>
@@ -677,6 +650,10 @@ function Headdashboard() {
             </table>
           </div>
         </div>
+      </section>
+
+      {/* Top Performing Reporters and Editors - Two Columns */}
+      <section className="ch-performance-grid">
 
         {/* Top Performing Reporters */}
         <div className="ch-panel top-reporters-panel">
@@ -692,9 +669,7 @@ function Headdashboard() {
           </div>
 
           {reportersLoading ? (
-            <p className="chart-message">
-              Loading reporters...
-            </p>
+            <p className="chart-message">Loading reporters...</p>
           ) : reporters.length === 0 ? (
             <p className="chart-message">
               No reporters available in database.
@@ -714,18 +689,65 @@ function Headdashboard() {
                 </div>
 
                 <strong className="reporter-number">
-                  {reporter.total}
+                  {reporter.total ?? 0}
                 </strong>
-
                 <strong className="reporter-number">
-                  {reporter.published}
+                  {reporter.published ?? 0}
                 </strong>
               </div>
             ))
           )}
         </div>
-      </section>
 
+        {/* Top Performing Editors */}
+        <div className="ch-panel top-editors-panel">
+          <h3>
+            <span className="heading-icon trophy-icon">🏆</span>
+            Top Performing Editors
+          </h3>
+
+          <div className="editor-table-heading">
+            <span></span>
+            <span>Total Handled</span>
+            <span>Approved</span>
+            <span>Published</span>
+          </div>
+
+          {editorsLoading ? (
+            <p className="chart-message">Loading editors...</p>
+          ) : editors.length === 0 ? (
+            <p className="chart-message">
+              No editor performance data available.
+            </p>
+          ) : (
+            editors.map((editor) => (
+              <div className="top-editor-row" key={editor.id}>
+                <div className="editor-person">
+                  <div className="editor-avatar">
+                    {getInitials(editor.name)}
+                  </div>
+
+                  <div className="editor-details">
+                    <strong>{editor.name}</strong>
+                    <span>Editor</span>
+                  </div>
+                </div>
+
+                <strong className="editor-number">
+                  {editor.total ?? 0}
+                </strong>
+                <strong className="editor-number">
+                  {editor.approved ?? 0}
+                </strong>
+                <strong className="editor-number">
+                  {editor.published ?? 0}
+                </strong>
+              </div>
+            ))
+          )}
+        </div>
+
+      </section>
     </div>
   );
 }
