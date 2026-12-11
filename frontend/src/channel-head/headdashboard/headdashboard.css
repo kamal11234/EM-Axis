@@ -107,11 +107,11 @@ background: rgba(201, 220, 251, 0.50);
 }
 
 .stat-icon.blue { background: #e6efff; }
-.stat-icon.purple { background: #f0e8ff; }
+.stat-icon.purple { background: #8b5cf6; }
 .stat-icon.green { background: #e0f7eb; color: #13a66b; }
 .stat-icon.orange {
   background: #fff1dd;
-  color: #f29b24;
+  color: #8b5cf6;
   font-size: 34px;
 }
 
@@ -360,7 +360,7 @@ background: rgba(201, 220, 251, 0.50);
 .status-dot.pending { background: #f5a623; }
 .status-dot.approved { background: #42b883; }
 .status-dot.rejected { background: #e05252; }
-.status-dot.published { background: #2876e5; }
+.status-dot.published { background: #873bc5; }
 .status-dot.other { background: #9ca3af; }
 
 /* ===== RECENT NEWS - FULL WIDTH ===== */
@@ -451,7 +451,7 @@ background: rgba(201, 220, 251, 0.50);
 
 .news-status.published {
   background: #e7f0ff;
-  color: #2876e5;
+  color: #7c62f0;
 }
 
 .news-status.rejected {
@@ -488,7 +488,8 @@ background: rgba(201, 220, 251, 0.50);
   overflow: hidden;
 }
 
-.trophy-icon {
+.trophy-
+ {
   color: #e8a322;
 }
 
@@ -862,17 +863,6 @@ background: rgba(201, 220, 251, 0.50);
   border-radius: 11px;
 }
 
-.ch-dashboard .ch-stat-card:nth-child(2) {
-  border-bottom-color: #42b883;
-}
-
-.ch-dashboard .ch-stat-card:nth-child(3) {
-  border-bottom-color: #e05252;
-}
-
-.ch-dashboard .ch-stat-card:nth-child(4) {
-  border-bottom-color: #42b883;
-}
 
 /* Circular stat icons */
 .ch-dashboard .stat-icon {

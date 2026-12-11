@@ -2557,6 +2557,67 @@ app.get("/api/channel-head/top-editors", async (req, res) => {
   }
 });
 
+
+app.get(
+  "/api/channel-head/top-reporters",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT
+          u.id,
+          u.full_name AS name,
+
+          COUNT(n.id)::int AS total,
+
+          COUNT(n.id) FILTER (
+            WHERE LOWER(COALESCE(n.status, '')) = 'published'
+          )::int AS published
+
+        FROM public.users u
+
+        LEFT JOIN public.news n
+          ON n.reporter_id = u.id
+
+        WHERE LOWER(u.role) = 'reporter'
+          AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
+
+        GROUP BY
+          u.id,
+          u.full_name
+
+        ORDER BY
+          published DESC,
+          total DESC,
+          u.id ASC
+
+        LIMIT 3
+      `);
+
+      const reporters = result.rows.map((reporter) => ({
+        id: Number(reporter.id),
+        name: reporter.name,
+        total: Number(reporter.total),
+        published: Number(reporter.published),
+      }));
+
+      return res.status(200).json({
+        success: true,
+        reporters,
+      });
+
+    } catch (error) {
+      console.error("TOP REPORTERS ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch top performing reporters.",
+      });
+    }
+  }
+);
+
 // =====================================
 // CHANNEL HEAD - NEWS ACTIVITY API
 // WEEKLY / MONTHLY

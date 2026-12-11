@@ -151,78 +151,102 @@
   }
 }
 
-/* STATISTICS CARDS */
+/* =========================================
+   STATISTICS CARDS - REPORTS ANALYTICS STYLE
+========================================= */
 
 .ch-reporters .reporters-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 13px;
   margin-bottom: 15px;
 }
 
 .ch-reporters .reporter-stat-card {
+  position: relative;
   min-width: 0;
-  min-height: 96px;
+  min-height: 86px;
   display: flex;
   align-items: center;
-  gap: 15px;
-  padding: 15px 18px;
+  gap: 14px;
+  padding: 13px 15px;
   box-sizing: border-box;
   background: #fff;
-  border: 1px solid #e1eafa;
-  border-radius: 10px;
+  border: 1px solid #e3eaf4;
+  border-bottom: 3px solid #0870ed;
+  border-radius: 9px;
   box-shadow: 0 2px 7px rgba(31, 66, 120, 0.06);
-  transition: 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ch-reporters .reporter-stat-card:nth-child(1) {
+  border-bottom-color: #0870ed;
+}
+
+.ch-reporters .reporter-stat-card:nth-child(2) {
+  border-bottom-color: #20a464;
+}
+
+.ch-reporters .reporter-stat-card:nth-child(3) {
+  border-bottom-color: #e3434c;
+}
+
+.ch-reporters .reporter-stat-card:nth-child(4) {
+  border-bottom-color: #8b5cf6;
 }
 
 .ch-reporters .reporter-stat-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 5px 13px rgba(31, 66, 120, 0.1);
+  box-shadow: 0 5px 13px rgba(31, 66, 120, 0.11);
 }
 
+/* ICON CIRCLES */
+
 .ch-reporters .reporter-stat-icon {
-  width: 68px;
-  height: 68px;
-  min-width: 68px;
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  font-size: 32px;
+  font-size: 27px;
   font-weight: 700;
 }
 
 .ch-reporters .blue-icon {
   color: #0870ed;
-  background: #e1edff;
+  background: #e3efff;
 }
 
 .ch-reporters .green-icon {
   color: #159b58;
-  background: #dff5e8;
+  background: #e0f5e9;
 }
 
 .ch-reporters .red-icon {
   color: #e3434c;
-  background: #ffe5e6;
+  background: #ffe7e9;
 }
 
 .ch-reporters .purple-icon {
-  color: #8b35d6;
-  background: #f0e5ff;
+  color: #8b5cf6;
+  background: #f0e9ff;
 }
+
+/* CARD TEXT */
 
 .ch-reporters .reporter-stat-card p {
   margin: 0 0 5px;
-  color: #18336e;
-  font-size: 15px;
-  font-weight: 600;
+  color: #536783;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .ch-reporters .reporter-stat-card h2 {
   margin: 0;
   color: #102b70;
-  font-size: 27px;
+  font-size: 25px;
   font-weight: 700;
 }
 
@@ -772,16 +796,18 @@
   font-weight: 700;
 }
 
+/* SECOND CARD - PUBLISHED NEWS: PURPLE */
+
 .ch-reporters .editor-performance-card:nth-child(2)
 .editor-performance-icon {
-  background: #dff5e8;
-  color: #159b58;
+  background: #f0e9ff;
+  color: #8b5cf6;
 }
 
 .ch-reporters .editor-performance-card:nth-child(3)
 .editor-performance-icon {
-  background: #ffe5e6;
-  color: #e3434c;
+  background: #dff5e8;
+  color: #159b58;
 }
 
 .ch-reporters .editor-performance-card:nth-child(4)
@@ -820,6 +846,12 @@
   margin-top: 4px;
   color: #62789f;
   font-size: 11px;
+}
+
+/* PUBLISHED CARD PURPLE BORDER */
+
+.ch-reporters .published-performance-card {
+  border-bottom: 3px solid #8b5cf6;
 }
 
 /* PROFILE MODAL */

@@ -1,3 +1,4 @@
+
 /* ================================
    EM-AXIS BILLING MANAGEMENT
 ================================ */
@@ -7,7 +8,7 @@
   min-height: 100vh;
   background: #f3f6fc;
   color: #172554;
- font-family: "Segoe UI", Arial, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
 }
 
 /* Header */
@@ -155,71 +156,103 @@
 .payment-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 17px;
-  margin-bottom: 22px;
+  gap: 13px;
+  margin-bottom: 15px;
 }
 
 .payment-summary-card {
+  position: relative;
+  min-width: 0;
+  min-height: 86px;
   display: flex;
   align-items: center;
   gap: 14px;
+  padding: 13px 15px;
+  box-sizing: border-box;
   background: #fff;
-  padding: 20px 17px;
-  border: 1px solid #e6ecf5;
-  border-radius: 12px;
-  box-shadow: 0 3px 12px rgba(30, 64, 120, 0.035);
-  min-width: 0;
+  border: 1px solid #e3eaf4;
+  border-bottom: 3px solid #0870ed;
+  border-radius: 9px;
+  box-shadow: 0 2px 7px rgba(31, 66, 120, 0.06);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
+.payment-summary-card:nth-child(1) {
+  border-bottom-color: #0870ed;
+}
+
+.payment-summary-card:nth-child(2) {
+  border-bottom-color: #20a464;
+}
+
+.payment-summary-card:nth-child(3) {
+  border-bottom-color:  #f19e66;
+}
+
+.payment-summary-card:nth-child(4) {
+  border-bottom-color: #8b5cf6;
+}
+
+.payment-summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 13px rgba(31, 66, 120, 0.11);
+}
+
+/* Summary Icons */
+
 .summary-icon {
-  width: 43px;
-  height: 43px;
-  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
   display: flex;
-  justify-content: center;
   align-items: center;
-  border-radius: 11px;
-  font-size: 20px;
-  font-weight: 800;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 27px;
+  font-weight: 700;
 }
 
 .summary-icon.blue {
-  background: #e8f0ff;
-  color: #2563eb;
+  color: #0870ed;
+  background: #e3efff;
 }
 
 .summary-icon.purple {
-  background: #f1eaff;
-  color: #8152d9;
-}
-
-.summary-icon.green {
-  background: #e5f8ee;
-  color: #159957;
+  color: #159b58;
+  background: #e0f5e9;
 }
 
 .summary-icon.orange {
-  background: #fff2e4;
-  color: #e58a27;
+  color:  #f19e66;
+  background: #ffe7e9;
+}
+
+.summary-icon.green {
+  color: #8b5cf6;
+  background: #f0e9ff;
 }
 
 .payment-summary-card p {
-  color: #718096;
-  font-size: 11px;
-  margin: 0 0 6px;
+  margin: 0 0 5px;
+  color: #536783;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .payment-summary-card h2 {
-  color: #172554;
-  font-size: 21px;
-  margin: 0 0 5px;
-  font-weight: 800;
+  margin: 0;
+  color: #102b70;
+  font-size: 25px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .payment-summary-card small {
-  color: #94a3b8;
-  font-size: 10px;
+  display: block;
+  margin-top: 4px;
+  color: #718096;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 /* Main Section Cards */
@@ -765,23 +798,29 @@
   }
 
   .payment-summary-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
   }
 
   .payment-summary-card {
-    padding: 13px 10px;
+    min-height: 82px;
+    padding: 10px;
     gap: 9px;
   }
 
   .payment-summary-card h2 {
-    font-size: 16px;
+    font-size: 22px;
   }
 
   .summary-icon {
-    width: 35px;
-    height: 35px;
-    font-size: 16px;
+    width: 43px;
+    height: 43px;
+    min-width: 43px;
+    font-size: 23px;
+  }
+
+  .payment-summary-card p {
+    font-size: 11px;
   }
 
   .payment-generate-grid,

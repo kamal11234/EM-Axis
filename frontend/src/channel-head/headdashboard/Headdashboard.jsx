@@ -184,41 +184,52 @@ function Headdashboard() {
 
   // Fetch Top Performing Reporters
   useEffect(() => {
-    const fetchTopReporters = async () => {
+  const fetchTopReporters = async () => {
+    try {
+      const storedUser = JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
+
+      const token = storedUser.token;
+
+      if (!token) {
+        console.error("Login token not found.");
+        setReporters([]);
+        return;
+      }
+
       setReportersLoading(true);
 
-      try {
-        const response = await fetch(`${API_URL}/api/reporters`);
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || "Failed to fetch reporters");
+      const response = await fetch(
+        `${API_URL}/api/channel-head/top-reporters`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
         }
+      );
 
-        const actualReporters = Array.isArray(data.reporters)
-          ? data.reporters
-          : [];
+      const data = await response.json();
 
-        const sortedReporters = [...actualReporters].sort((a, b) => {
-          const publishedDifference =
-            Number(b.published || 0) - Number(a.published || 0);
-
-          if (publishedDifference !== 0) return publishedDifference;
-
-          return Number(b.total || 0) - Number(a.total || 0);
-        });
-
-        setReporters(sortedReporters.slice(0, 3));
-      } catch (error) {
-        console.error("Top Reporters Error:", error);
-        setReporters([]);
-      } finally {
-        setReportersLoading(false);
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to fetch top reporters."
+        );
       }
-    };
 
-    fetchTopReporters();
-  }, []);
+      setReporters(data.reporters || []);
+    } catch (error) {
+      console.error("TOP REPORTERS ERROR:", error);
+      setReporters([]);
+    } finally {
+      setReportersLoading(false);
+    }
+  };
+
+  fetchTopReporters();
+}, []);
 
   // Fetch Top Performing Editors
   useEffect(() => {
@@ -365,8 +376,8 @@ function Headdashboard() {
       <section
         className="ch-welcome-banner"
         style={{
-            backgroundImage: `url(${headbanner2})`
-                }}
+          backgroundImage: `url(${headbanner2})`
+        }}
       >
         <div className="welcome-content">
           <h1>Welcome back, Channel Head!</h1>
