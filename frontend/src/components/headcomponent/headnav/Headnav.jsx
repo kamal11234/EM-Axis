@@ -1,8 +1,10 @@
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import "../../Navbar/navbar.css";
 import logo1 from "../../../assets/logo1.png";
+
+const API_BASE_URL = "http://localhost:5000";
 
 function getLoggedInUser() {
   try {
@@ -17,6 +19,7 @@ function Headnav() {
   const dropdownRef = useRef(null);
 
   const [user] = useState(getLoggedInUser);
+
   const [photo, setPhoto] = useState(() => {
     try {
       return localStorage.getItem("headProfileImage") || "";
@@ -25,6 +28,7 @@ function Headnav() {
     }
   });
 
+  const [unreadCount, setUnreadCount] = useState(0);
   const [showDropdown, setShowDropdown] = useState(false);
 
   const name =
@@ -33,6 +37,91 @@ function Headnav() {
     user.name ||
     "Channel Head";
 
+  const token =
+    user.token ||
+    sessionStorage.getItem("token") ||
+    sessionStorage.getItem("authToken") ||
+    "";
+
+  // PROFILE PHOTO SYNC
+  useEffect(() => {
+    const updateProfilePhoto = () => {
+      try {
+        setPhoto(localStorage.getItem("headProfileImage") || "");
+      } catch {
+        setPhoto("");
+      }
+    };
+
+    window.addEventListener(
+      "headProfileImageUpdated",
+      updateProfilePhoto
+    );
+
+    window.addEventListener("storage", updateProfilePhoto);
+
+    return () => {
+      window.removeEventListener(
+        "headProfileImageUpdated",
+        updateProfilePhoto
+      );
+      window.removeEventListener("storage", updateProfilePhoto);
+    };
+  }, []);
+
+  // FETCH UNREAD NOTIFICATION COUNT
+  const fetchUnreadCount = useCallback(async () => {
+  if (!user.id || !token) return;
+
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/api/channel-head/notifications/unread-count/${user.id}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    if (!response.ok) return;
+
+    const data = await response.json();
+
+    setUnreadCount(
+      Math.max(0, Number(data.unreadCount ?? data.count ?? 0))
+    );
+  } catch (error) {
+    console.error("Unread Notification Error:", error);
+  }
+}, [user.id, token]);
+
+
+  // INITIAL LOAD AND AUTO REFRESH
+  useEffect(() => {
+    fetchUnreadCount();
+
+    const interval = setInterval(fetchUnreadCount, 15000);
+
+    const handleNotificationUpdate = () => {
+      fetchUnreadCount();
+    };
+
+    window.addEventListener(
+      "headNotificationsUpdated",
+      handleNotificationUpdate
+    );
+
+    return () => {
+      clearInterval(interval);
+
+      window.removeEventListener(
+        "headNotificationsUpdated",
+        handleNotificationUpdate
+      );
+    };
+  }, [fetchUnreadCount]);
+
+  // DROPDOWN OUTSIDE CLICK AND ESCAPE
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (
@@ -58,6 +147,7 @@ function Headnav() {
     };
   }, []);
 
+  // NOTIFICATIONS
   const handleNotifications = () => {
     setShowDropdown(false);
     navigate("/channel-head/notifications");
@@ -68,11 +158,13 @@ function Headnav() {
     navigate("/channel-head/profile");
   };
 
+  // LOGOUT
   const handleLogout = () => {
     setShowDropdown(false);
     sessionStorage.removeItem("emAxisUser");
     sessionStorage.removeItem("user");
     sessionStorage.removeItem("token");
+    sessionStorage.removeItem("authToken");
     navigate("/", { replace: true });
   };
 
@@ -91,18 +183,35 @@ function Headnav() {
       </div>
 
       <div className="navbar-right">
+
+        {/* NOTIFICATION BUTTON */}
         <button
           type="button"
           className="navbar-notification"
-          title="Notifications"
-          aria-label="Notifications"
+          title={
+            unreadCount > 0
+              ? `${unreadCount} unread notifications`
+              : "Notifications"
+          }
+          aria-label={
+            unreadCount > 0
+              ? `Notifications, ${unreadCount} unread`
+              : "Notifications"
+          }
           onClick={handleNotifications}
         >
           <span className="notification-icon">🔔</span>
+
+          {unreadCount > 0 && (
+            <span className="head-unread-badge">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
         </button>
 
         <div className="navbar-divider" />
 
+        {/* PROFILE */}
         <div
           className="navbar-profile-wrapper"
           ref={dropdownRef}

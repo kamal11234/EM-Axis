@@ -1,13 +1,55 @@
 
 import React, { useState, useRef, useEffect } from "react";
+import { toast, ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import "./HeadProfile.css";
 
 const API_BASE_URL = "http://localhost:5000";
+
+// PASSWORD FIELD COMPONENT
+const PasswordField = ({
+  label,
+  name,
+  placeholder,
+  value,
+  visible,
+  onChange,
+  onToggle
+}) => (
+  <div className="hp-password-field">
+    <label>
+      {label} <span>*</span>
+    </label>
+
+    <div className="hp-password-input">
+      <span className="hp-lock-icon">♙</span>
+
+      <input
+        type={visible ? "text" : "password"}
+        name={name}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        autoComplete="new-password"
+      />
+
+      <button
+        type="button"
+        className="hp-eye-btn"
+        onClick={onToggle}
+        aria-label={`Toggle ${label}`}
+      >
+        {visible ? "◉" : "◎"}
+      </button>
+    </div>
+  </div>
+);
 
 function HeadProfile() {
   const fileInputRef = useRef(null);
 
   const [userId, setUserId] = useState(null);
+  const [token, setToken] = useState("");
 
   const [profile, setProfile] = useState({
     fullName: "",
@@ -42,18 +84,26 @@ function HeadProfile() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
 
-  // GET USER ID FROM SESSION STORAGE
+  // GET USER ID AND TOKEN FROM SESSION STORAGE
   useEffect(() => {
     try {
       const user = JSON.parse(
         sessionStorage.getItem("emAxisUser") || "{}"
       );
 
+      const storedToken =
+        sessionStorage.getItem("token") ||
+        sessionStorage.getItem("authToken") ||
+        user.token ||
+        "";
+
       const id = user.id || user.user_id || user.userId;
 
       if (id) {
         setUserId(id);
+        setToken(storedToken);
       } else {
         setMessage("User ID not found. Please login again.");
         setLoading(false);
@@ -65,6 +115,12 @@ function HeadProfile() {
     }
   }, []);
 
+  // COMMON AUTH HEADERS
+  const getHeaders = () => ({
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  });
+
   // FETCH PROFILE FROM DATABASE
   useEffect(() => {
     if (!userId) return;
@@ -74,7 +130,10 @@ function HeadProfile() {
         setLoading(true);
 
         const response = await fetch(
-          `${API_BASE_URL}/api/channel-head/profile/${userId}`
+          `${API_BASE_URL}/api/channel-head/profile/${userId}`,
+          {
+            headers: getHeaders()
+          }
         );
 
         const data = await response.json();
@@ -101,13 +160,23 @@ function HeadProfile() {
           lastLogin: "Not Available"
         };
 
-        // SET PROFILE DETAILS
         setProfile(formattedProfile);
         setFormData(formattedProfile);
 
-        // SET PROFILE IMAGE FROM DATABASE
-        console.log("Database Profile Image:", user.profile_image);
-        setProfileImage(user.profile_image || null);
+        // SYNC DATABASE PHOTO WITH NAVBAR
+        const savedPhoto = user.profile_image || null;
+
+        setProfileImage(savedPhoto);
+
+        if (savedPhoto) {
+          localStorage.setItem("headProfileImage", savedPhoto);
+        } else {
+          localStorage.removeItem("headProfileImage");
+        }
+
+        window.dispatchEvent(
+          new Event("headProfileImageUpdated")
+        );
 
       } catch (error) {
         console.error("Profile Fetch Error:", error);
@@ -118,7 +187,7 @@ function HeadProfile() {
     };
 
     fetchProfile();
-  }, [userId]);
+  }, [userId, token]);
 
   // HANDLE INPUT CHANGES
   const handleChange = (e) => {
@@ -150,9 +219,7 @@ function HeadProfile() {
         `${API_BASE_URL}/api/channel-head/profile/${userId}`,
         {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: getHeaders(),
           body: JSON.stringify({
             date_of_birth: formData.dob || null,
             address: formData.address || "",
@@ -183,9 +250,12 @@ function HeadProfile() {
       setIsEditing(false);
       setMessage("Profile details saved successfully.");
 
+      toast.success("Profile details saved successfully!");
+
     } catch (error) {
       console.error("Profile Update Error:", error);
       setMessage(error.message || "Unable to update profile.");
+      toast.error(error.message || "Unable to update profile.");
     } finally {
       setSaving(false);
     }
@@ -198,11 +268,17 @@ function HeadProfile() {
     setMessage("");
   };
 
-  // UPLOAD PROFILE PHOTO
+  // UPLOAD / CHANGE PROFILE PHOTO
   const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
 
     if (!file) return;
+
+    if (!userId) {
+      toast.error("User ID not found. Please login again.");
+      e.target.value = "";
+      return;
+    }
 
     const allowedTypes = [
       "image/jpeg",
@@ -212,13 +288,13 @@ function HeadProfile() {
     ];
 
     if (!allowedTypes.includes(file.type)) {
-      setMessage("Please select JPG, PNG or WEBP image.");
+      toast.error("Please select JPG, PNG or WEBP image.");
       e.target.value = "";
       return;
     }
 
     if (file.size > 3 * 1024 * 1024) {
-      setMessage("Image size must be less than 3 MB.");
+      toast.error("Image size must be less than 3 MB.");
       e.target.value = "";
       return;
     }
@@ -234,9 +310,7 @@ function HeadProfile() {
             `${API_BASE_URL}/api/channel-head/profile/${userId}/photo`,
             {
               method: "PUT",
-              headers: {
-                "Content-Type": "application/json"
-              },
+              headers: getHeaders(),
               body: JSON.stringify({
                 profile_image: reader.result
               })
@@ -246,17 +320,34 @@ function HeadProfile() {
           const data = await response.json();
 
           if (!response.ok) {
-            throw new Error(
-              data.message || "Photo upload failed."
-            );
+            throw new Error(data.message || "Photo upload failed.");
           }
 
-          setProfileImage(data.profile_image);
+          // GET SAVED IMAGE FROM API RESPONSE
+          const uploadedImageUrl =
+            data.profile_image || reader.result;
+
+          // UPDATE PROFILE PAGE
+          setProfileImage(uploadedImageUrl);
+
+          // SAVE PHOTO FOR NAVBAR
+          localStorage.setItem(
+            "headProfileImage",
+            uploadedImageUrl
+          );
+
+          // NOTIFY NAVBAR TO UPDATE PHOTO
+          window.dispatchEvent(
+            new Event("headProfileImageUpdated")
+          );
+
           setMessage("Profile photo saved successfully.");
+          toast.success("Profile photo updated successfully!");
 
         } catch (error) {
           console.error("Photo Upload Error:", error);
           setMessage(error.message || "Unable to upload photo.");
+          toast.error(error.message || "Unable to upload photo.");
         } finally {
           e.target.value = "";
         }
@@ -264,6 +355,7 @@ function HeadProfile() {
 
       reader.onerror = () => {
         setMessage("Unable to read image file.");
+        toast.error("Unable to read image file.");
         e.target.value = "";
       };
 
@@ -272,6 +364,7 @@ function HeadProfile() {
     } catch (error) {
       console.error(error);
       setMessage("Something went wrong.");
+      toast.error("Something went wrong.");
       e.target.value = "";
     }
   };
@@ -287,9 +380,7 @@ function HeadProfile() {
         `${API_BASE_URL}/api/channel-head/profile/${userId}/photo`,
         {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: getHeaders(),
           body: JSON.stringify({
             profile_image: null
           })
@@ -299,17 +390,27 @@ function HeadProfile() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "Photo deletion failed."
-        );
+        throw new Error(data.message || "Photo deletion failed.");
       }
 
+      // REMOVE PHOTO FROM PROFILE
       setProfileImage(null);
+
+      // REMOVE PHOTO FROM NAVBAR STORAGE
+      localStorage.removeItem("headProfileImage");
+
+      // NOTIFY NAVBAR
+      window.dispatchEvent(
+        new Event("headProfileImageUpdated")
+      );
+
       setMessage("Profile photo deleted successfully.");
+      toast.success("Profile photo deleted successfully!");
 
     } catch (error) {
       console.error("Photo Delete Error:", error);
       setMessage(error.message || "Unable to delete photo.");
+      toast.error(error.message || "Unable to delete photo.");
     }
   };
 
@@ -321,6 +422,7 @@ function HeadProfile() {
     }));
   };
 
+  // PASSWORD INPUT CHANGE
   const handlePasswordChange = (e) => {
     const { name, value } = e.target;
 
@@ -330,58 +432,84 @@ function HeadProfile() {
     }));
   };
 
-  const handleChangePassword = () => {
+  // CHANGE PASSWORD API
+  const handleChangePassword = async () => {
+    if (!userId) {
+      toast.error("User ID not found. Please login again.");
+      return;
+    }
+
+    if (!token) {
+      toast.error("Login token not found. Please login again.");
+      return;
+    }
+
     if (
       !passwords.current ||
       !passwords.new ||
       !passwords.confirm
     ) {
-      setMessage("Please fill all password fields.");
+      toast.error("Please fill all password fields.");
       return;
     }
 
     if (passwords.new.length < 8) {
-      setMessage("New password must be at least 8 characters.");
+      toast.error("New password must be at least 8 characters.");
       return;
     }
 
     if (passwords.new !== passwords.confirm) {
-      setMessage("New password and confirm password do not match.");
+      toast.error("New password and confirm password do not match.");
       return;
     }
 
-    setMessage("Password change API is not connected yet.");
+    if (passwords.current === passwords.new) {
+      toast.error("New password must be different from current password.");
+      return;
+    }
+
+    try {
+      setPasswordSaving(true);
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/channel-head/profile/${userId}/password`,
+        {
+          method: "PUT",
+          headers: getHeaders(),
+          body: JSON.stringify({
+            currentPassword: passwords.current,
+            newPassword: passwords.new
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Password change failed.");
+      }
+
+      setPasswords({
+        current: "",
+        new: "",
+        confirm: ""
+      });
+
+      setShowPassword({
+        current: false,
+        new: false,
+        confirm: false
+      });
+
+      toast.success("Password changed successfully!");
+
+    } catch (error) {
+      console.error("Password Change Error:", error);
+      toast.error(error.message || "Unable to change password.");
+    } finally {
+      setPasswordSaving(false);
+    }
   };
-
-  // PASSWORD FIELD
-  const PasswordField = ({ label, name, placeholder }) => (
-    <div className="hp-password-field">
-      <label>
-        {label} <span>*</span>
-      </label>
-
-      <div className="hp-password-input">
-        <span className="hp-lock-icon">♙</span>
-
-        <input
-          type={showPassword[name] ? "text" : "password"}
-          name={name}
-          value={passwords[name]}
-          onChange={handlePasswordChange}
-          placeholder={placeholder}
-        />
-
-        <button
-          type="button"
-          className="hp-eye-btn"
-          onClick={() => togglePassword(name)}
-          aria-label={`Toggle ${label}`}
-        >
-          {showPassword[name] ? "◉" : "◎"}
-        </button>
-      </div>
-    </div>
-  );
 
   // FORMAT CREATED DATE
   const formatDate = (dateValue) => {
@@ -402,6 +530,12 @@ function HeadProfile() {
 
   return (
     <div className="head-profile-page">
+
+      <ToastContainer
+        position="top-right"
+        autoClose={3000}
+        theme="colored"
+      />
 
       {/* PAGE HEADING */}
       <div className="hp-page-heading">
@@ -663,18 +797,30 @@ function HeadProfile() {
                   label="Current Password"
                   name="current"
                   placeholder="Enter current password"
+                  value={passwords.current}
+                  visible={showPassword.current}
+                  onChange={handlePasswordChange}
+                  onToggle={() => togglePassword("current")}
                 />
 
                 <PasswordField
                   label="New Password"
                   name="new"
                   placeholder="Enter new password"
+                  value={passwords.new}
+                  visible={showPassword.new}
+                  onChange={handlePasswordChange}
+                  onToggle={() => togglePassword("new")}
                 />
 
                 <PasswordField
                   label="Confirm New Password"
                   name="confirm"
                   placeholder="Confirm new password"
+                  value={passwords.confirm}
+                  visible={showPassword.confirm}
+                  onChange={handlePasswordChange}
+                  onToggle={() => togglePassword("confirm")}
                 />
 
               </div>
@@ -682,8 +828,11 @@ function HeadProfile() {
               <button
                 className="hp-change-password-btn"
                 onClick={handleChangePassword}
+                disabled={passwordSaving}
               >
-                🔒 &nbsp; Change Password
+                {passwordSaving
+                  ? "Changing Password..."
+                  : "🔒  Change Password"}
               </button>
 
             </section>
@@ -692,7 +841,7 @@ function HeadProfile() {
 
           {/* MESSAGE */}
           {message && (
-            <div className="hp-message">
+            <div className="hp-message" role="status">
               {message}
               <button onClick={() => setMessage("")}>×</button>
             </div>

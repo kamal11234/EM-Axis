@@ -752,3 +752,40 @@
     animation: none;
   }
 }
+
+/* ===== CHANNEL HEAD UNREAD NOTIFICATION COUNT ===== */
+
+.navbar-notification {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.head-unread-badge {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: #e53935;
+  color: #ffffff;
+
+  border: 2px solid #ffffff;
+  border-radius: 50px;
+
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+
+  z-index: 10;
+  box-sizing: border-box;
+}

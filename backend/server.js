@@ -210,7 +210,52 @@ const createChannelHeadNotification = async ({
   }
 };
 
+// GET UNREAD CHANNEL HEAD NOTIFICATION COUNT
+app.get(
+  "/api/channel-head/notifications/unread-count/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const channelHeadId = Number(req.params.id);
 
+      if (!Number.isInteger(channelHeadId) || channelHeadId <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid Channel Head ID",
+        });
+      }
+
+      // Logged-in user can access only their own notification count
+      if (Number(req.user.id) !== channelHeadId) {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied",
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT COUNT(*)::int AS unread_count
+         FROM public.channel_head_notifications
+         WHERE channel_head_id = $1
+         AND is_read = FALSE`,
+        [channelHeadId]
+      );
+
+      return res.status(200).json({
+        success: true,
+        unreadCount: result.rows[0].unread_count,
+      });
+    } catch (error) {
+      console.error("Unread notification count error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to fetch unread notification count",
+      });
+    }
+  }
+);
 
 // =====================================
 // EDITOR NOTIFICATION HELPER
@@ -4261,130 +4306,365 @@ app.delete(
 // CHANNEL HEAD PROFILE API
 // =====================================
 
+
+// ==========================================
 // GET CHANNEL HEAD PROFILE
-app.get("/api/channel-head/profile/:id", async (req, res) => {
-  try {
-    const id = Number(req.params.id);
+// ==========================================
+app.get(
+  "/api/channel-head/profile/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const id = Number(req.params.id);
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ message: "Invalid user ID." });
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          message: "Invalid user ID.",
+        });
+      }
+
+      if (Number(req.user.id) !== id) {
+        return res.status(403).json({
+          message: "Unauthorized access.",
+        });
+      }
+
+      const result = await pool.query(
+        `SELECT
+          id,
+          full_name,
+          email,
+          mobile,
+          role,
+          account_status,
+          created_at,
+          joining_date,
+          date_of_birth,
+          address,
+          gender,
+          profile_image
+         FROM public.users
+         WHERE id = $1
+         AND LOWER(role) = 'channel_head'`,
+        [id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          message: "Channel Head profile not found.",
+        });
+      }
+
+      return res.status(200).json({
+        message: "Profile fetched successfully.",
+        profile: result.rows[0],
+      });
+    } catch (error) {
+      console.error("Channel Head Profile GET Error:", error);
+
+      return res.status(500).json({
+        message: "Failed to fetch profile.",
+      });
     }
-
-    const result = await pool.query(
-  `SELECT
-    id,
-    full_name,
-    email,
-    mobile,
-    role,
-    account_status,
-    created_at,
-    joining_date,
-    date_of_birth,
-    address,
-    gender,
-    profile_image
-   FROM users
-   WHERE id = $1
-   AND LOWER(role) = 'channel_head'`,
-  [id]
+  }
 );
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        message: "Channel Head profile not found."
+
+// ==========================================
+// UPDATE CHANNEL HEAD PROFILE + EMAIL
+// ==========================================
+app.put(
+  "/api/channel-head/profile/:id",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+
+      const {
+        email,
+        date_of_birth,
+        address,
+        gender,
+      } = req.body;
+
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          message: "Invalid user ID.",
+        });
+      }
+
+      if (Number(req.user.id) !== id) {
+        return res.status(403).json({
+          message: "Unauthorized access.",
+        });
+      }
+
+      const hasEmail = Object.prototype.hasOwnProperty.call(
+        req.body,
+        "email"
+      );
+
+      const hasDob = Object.prototype.hasOwnProperty.call(
+        req.body,
+        "date_of_birth"
+      );
+
+      const hasAddress = Object.prototype.hasOwnProperty.call(
+        req.body,
+        "address"
+      );
+
+      const hasGender = Object.prototype.hasOwnProperty.call(
+        req.body,
+        "gender"
+      );
+
+      if (!hasEmail && !hasDob && !hasAddress && !hasGender) {
+        return res.status(400).json({
+          message: "No profile information provided.",
+        });
+      }
+
+      // EMAIL VALIDATION
+      let cleanEmail = null;
+
+      if (hasEmail) {
+        if (typeof email !== "string") {
+          return res.status(400).json({
+            message: "Please enter a valid email address.",
+          });
+        }
+
+        cleanEmail = email.trim().toLowerCase();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return res.status(400).json({
+            message: "Please enter a valid email address.",
+          });
+        }
+
+        // Check whether email already exists
+        const emailCheck = await pool.query(
+          `SELECT id
+           FROM public.users
+           WHERE LOWER(email) = LOWER($1)
+           AND id != $2
+           LIMIT 1`,
+          [cleanEmail, id]
+        );
+
+        if (emailCheck.rows.length > 0) {
+          return res.status(409).json({
+            message: "This email address is already registered.",
+          });
+        }
+      }
+
+      // DATE VALIDATION
+      if (hasDob) {
+        if (
+          date_of_birth !== null &&
+          date_of_birth !== "" &&
+          (
+            typeof date_of_birth !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)
+          )
+        ) {
+          return res.status(400).json({
+            message: "Invalid date of birth format.",
+          });
+        }
+      }
+
+      // ADDRESS VALIDATION
+      if (hasAddress && typeof address !== "string") {
+        return res.status(400).json({
+          message: "Address must be valid text.",
+        });
+      }
+
+      // GENDER VALIDATION
+      if (hasGender && typeof gender !== "string") {
+        return res.status(400).json({
+          message: "Gender must be valid text.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET
+           email = CASE WHEN $1 THEN $2 ELSE email END,
+           date_of_birth = CASE WHEN $3 THEN $4::date ELSE date_of_birth END,
+           address = CASE WHEN $5 THEN $6 ELSE address END,
+           gender = CASE WHEN $7 THEN $8 ELSE gender END
+         WHERE id = $9
+         AND LOWER(role) = 'channel_head'
+         RETURNING
+           id,
+           full_name,
+           email,
+           mobile,
+           role,
+           account_status,
+           created_at,
+           joining_date,
+           date_of_birth,
+           address,
+           gender,
+           profile_image`,
+        [
+          hasEmail,
+          cleanEmail,
+          hasDob,
+          hasDob ? date_of_birth || null : null,
+          hasAddress,
+          hasAddress ? address.trim() : null,
+          hasGender,
+          hasGender ? gender.trim() : null,
+          id,
+        ]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          message: "Channel Head profile not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: hasEmail
+          ? "Email updated successfully."
+          : "Profile updated successfully.",
+        profile: result.rows[0],
+      });
+
+    } catch (error) {
+      console.error("Channel Head Profile UPDATE Error:", error);
+
+      if (error.code === "23505") {
+        return res.status(409).json({
+          message: "This email address is already registered.",
+        });
+      }
+
+      return res.status(500).json({
+        message: "Failed to update profile.",
       });
     }
-
-    res.status(200).json({
-      message: "Profile fetched successfully.",
-      profile: result.rows[0]
-    });
-  } catch (error) {
-    console.error("Channel Head Profile GET Error:", error);
-    res.status(500).json({
-      message: "Failed to fetch profile."
-    });
   }
-});
+);
 
 
-// UPDATE CHANNEL HEAD PROFILE
-app.put("/api/channel-head/profile/:id", async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    const { date_of_birth, address, gender } = req.body;
+// ==========================================
+// CHANGE CHANNEL HEAD PASSWORD
+// KEEP THIS ROUTE ONLY ONCE
+// ==========================================
+app.put(
+  "/api/channel-head/profile/:id/password",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const { currentPassword, newPassword } = req.body;
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ message: "Invalid user ID." });
-    }
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid user ID.",
+        });
+      }
 
-    if (
-      date_of_birth !== null &&
-      date_of_birth !== "" &&
-      !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)
-    ) {
-      return res.status(400).json({
-        message: "Invalid date of birth format."
+      if (Number(req.user.id) !== id) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to change this password.",
+        });
+      }
+
+      if (
+        typeof currentPassword !== "string" ||
+        typeof newPassword !== "string" ||
+        !currentPassword ||
+        !newPassword
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter current and new password.",
+        });
+      }
+
+      if (newPassword.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: "New password must be at least 8 characters.",
+        });
+      }
+
+      if (currentPassword === newPassword) {
+        return res.status(400).json({
+          success: false,
+          message: "New password must be different from current password.",
+        });
+      }
+
+      const userResult = await pool.query(
+        `SELECT id, password_hash
+         FROM public.users
+         WHERE id = $1
+         AND LOWER(role) = 'channel_head'`,
+        [id]
+      );
+
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Channel Head account not found.",
+        });
+      }
+
+      const user = userResult.rows[0];
+
+      const passwordMatch = await bcrypt.compare(
+        currentPassword,
+        user.password_hash
+      );
+
+      if (!passwordMatch) {
+        return res.status(400).json({
+          success: false,
+          message: "Current password is incorrect.",
+        });
+      }
+
+      const newPasswordHash = await bcrypt.hash(newPassword, 12);
+
+      await pool.query(
+        `UPDATE public.users
+         SET password_hash = $1
+         WHERE id = $2
+         AND LOWER(role) = 'channel_head'`,
+        [newPasswordHash, id]
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Password changed successfully.",
+      });
+
+    } catch (error) {
+      console.error("Channel Head Password Update Error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to change password.",
       });
     }
-
-    if (
-      typeof address !== "string" ||
-      typeof gender !== "string"
-    ) {
-      return res.status(400).json({
-        message: "Address and gender must be valid text."
-      });
-    }
-
-    const result = await pool.query(
-      `UPDATE users
-       SET
-         date_of_birth = $1,
-         address = $2,
-         gender = $3
-       WHERE id = $4
-       AND LOWER(role) = 'channel_head'
-       RETURNING
-         id,
-         full_name,
-         email,
-         mobile,
-         role,
-         account_status,
-         created_at,
-         joining_date,
-         date_of_birth,
-         address,
-         gender`,
-      [
-        date_of_birth || null,
-        address.trim(),
-        gender.trim(),
-        id
-      ]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        message: "Channel Head profile not found."
-      });
-    }
-
-    res.status(200).json({
-      message: "Profile updated successfully.",
-      profile: result.rows[0]
-    });
-  } catch (error) {
-    console.error("Channel Head Profile UPDATE Error:", error);
-    res.status(500).json({
-      message: "Failed to update profile."
-    });
   }
-});
-
-
+);
 // =====================================
 // CHANNEL HEAD PROFILE PHOTO API
 // =====================================

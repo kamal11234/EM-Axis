@@ -824,3 +824,205 @@ background: rgba(201, 220, 251, 0.50);
     font-size: 11px;
   }
 }
+
+
+/* =========================================
+   CHANNEL HEAD DASHBOARD - STANDARD CARD UI
+   Reference: Reports & Analytics
+========================================= */
+
+/* Common dashboard card design */
+.ch-dashboard .ch-panel,
+.ch-dashboard .ch-stat-card {
+  background: #ffffff;
+  border: 1px solid #dce7f7;
+  border-radius: 11px;
+  box-shadow: 0 3px 10px rgba(31, 74, 130, 0.05);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.ch-dashboard .ch-panel:hover,
+.ch-dashboard .ch-stat-card:hover {
+  box-shadow: 0 5px 15px rgba(31, 74, 130, 0.09);
+}
+
+/* Statistics cards */
+.ch-dashboard .ch-stats-grid {
+  gap: 14px;
+  margin-bottom: 15px;
+}
+
+.ch-dashboard .ch-stat-card {
+  min-height: 86px;
+  padding: 14px 15px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border-bottom: 3px solid #2876e5;
+  border-radius: 11px;
+}
+
+.ch-dashboard .ch-stat-card:nth-child(2) {
+  border-bottom-color: #42b883;
+}
+
+.ch-dashboard .ch-stat-card:nth-child(3) {
+  border-bottom-color: #e05252;
+}
+
+.ch-dashboard .ch-stat-card:nth-child(4) {
+  border-bottom-color: #42b883;
+}
+
+/* Circular stat icons */
+.ch-dashboard .stat-icon {
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 25px;
+}
+
+/* Stat number and title */
+.ch-dashboard .stat-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ch-dashboard .stat-info h2 {
+  order: 1;
+  margin: 0;
+  color: #183568;
+  font-size: 25px;
+  line-height: 1.1;
+  font-weight: 700;
+}
+
+.ch-dashboard .stat-info p {
+  order: 2;
+  margin: 0;
+  color: #526987;
+  font-size: 12px;
+  white-space: normal;
+}
+
+/* Stat arrow */
+.ch-dashboard .stat-arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  background: #edf4ff;
+}
+
+/* Common panel spacing */
+.ch-dashboard .ch-panel {
+  padding: 17px;
+  border-radius: 11px;
+}
+
+/* Panel headings */
+.ch-dashboard .ch-panel h3 {
+  color: #183568;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ch-dashboard .heading-icon {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 8px;
+  background: #edf4ff;
+}
+
+/* Charts cards */
+.ch-dashboard .ch-charts-grid {
+  gap: 14px;
+  margin-bottom: 15px;
+}
+
+.ch-dashboard .activity-panel,
+.ch-dashboard .status-panel {
+  min-height: 280px;
+}
+
+/* Recent news card */
+.ch-dashboard .recent-news-panel {
+  padding: 17px;
+}
+
+.ch-dashboard .news-table-wrapper {
+  margin-top: 17px;
+}
+
+.ch-dashboard .ch-news-table th {
+  background: #f4f7fc;
+  color: #526987;
+  font-size: 11px;
+  padding: 13px 10px;
+}
+
+.ch-dashboard .ch-news-table td {
+  padding: 14px 10px;
+  border-bottom: 1px solid #edf1f7;
+}
+
+/* Reporter and editor cards */
+.ch-dashboard .ch-performance-grid {
+  gap: 14px;
+}
+
+.ch-dashboard .top-reporters-panel,
+.ch-dashboard .top-editors-panel {
+  border-radius: 11px;
+  padding: 17px;
+}
+
+/* Consistent row separators */
+.ch-dashboard .top-reporter-row,
+.ch-dashboard .top-editor-row {
+  border-bottom: 1px solid #edf1f7;
+}
+
+.ch-dashboard .reporter-table-heading,
+.ch-dashboard .editor-table-heading {
+  border-bottom: 1px solid #dce7f7;
+}
+
+/* Responsive cards */
+@media (max-width: 750px) {
+  .ch-dashboard .ch-stat-card {
+    min-height: 82px;
+    padding: 12px;
+  }
+
+  .ch-dashboard .stat-icon {
+    width: 45px;
+    height: 45px;
+    min-width: 45px;
+    font-size: 22px;
+  }
+
+  .ch-dashboard .stat-info h2 {
+    font-size: 22px;
+  }
+
+  .ch-dashboard .stat-info p {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 500px) {
+  .ch-dashboard .ch-panel {
+    padding: 13px;
+  }
+
+  .ch-dashboard .ch-stat-card {
+    min-height: 78px;
+  }
+}

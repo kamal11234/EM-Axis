@@ -668,3 +668,92 @@
   }
 }
 
+/* ===== PASSWORD SHOW / HIDE ===== */
+
+.hs-password-input-wrap {
+  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.hs-password-input-wrap input {
+  width: 100%;
+  padding-right: 65px !important;
+}
+
+.hs-password-toggle {
+  position: absolute;
+  right: 10px;
+  border: none;
+  background: transparent;
+  color: #1b50b0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px;
+}
+
+.hs-password-toggle:hover {
+  color: #123b85;
+}
+
+/* ===== MODAL VALIDATION MESSAGES ===== */
+
+.hs-modal-error {
+  color: #d93025;
+  background: #fff0ef;
+  border: 1px solid #ffd1ce;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-size: 13px;
+  margin: 5px 0 14px;
+}
+
+.hs-modal-success {
+  color: #168344;
+  background: #eaf8ef;
+  border: 1px solid #bce8ca;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-size: 13px;
+  margin: 5px 0 14px;
+}
+
+.hs-modal-body button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.hs-password-field {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.hs-password-field label {
+  display: block;
+  margin-bottom: 7px;
+}
+
+.hs-password-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.hs-password-input-wrap input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 65px;
+}
+
+.hs-password-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #1b50b0;
+  font-weight: 600;
+  cursor: pointer;
+}

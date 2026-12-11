@@ -1,6 +1,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import "./HeadSetting.css";
+import { ToastContainer, toast } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 
 const API = `${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api`;
 
@@ -42,29 +44,71 @@ function StatusBadge({ status }) {
   );
 }
 
+function PasswordField({
+  label,
+  value,
+  onChange,
+  visible,
+  onToggle,
+  placeholder,
+}) {
+  return (
+    <div className="hs-password-field">
+      <label>{label}</label>
+
+      <div className="hs-password-input-wrap">
+        <input
+          type={visible ? "text" : "password"}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          autoComplete="off"
+        />
+
+        <button
+          type="button"
+          className="hs-password-toggle"
+          onClick={onToggle}
+          tabIndex={-1}
+        >
+          {visible ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function HeadSetting() {
   const [settings, setSettings] = useState(defaultSettings);
   const [profile, setProfile] = useState(getUser());
+
   const [savedMessage, setSavedMessage] = useState("");
   const [modal, setModal] = useState("");
 
   const [newEmail, setNewEmail] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const [modalError, setModalError] = useState("");
+  const [modalSuccess, setModalSuccess] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // Channel Head registration code states
   const [registrationCode, setRegistrationCode] = useState("");
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeMessage, setCodeMessage] = useState("");
   const [codeError, setCodeError] = useState("");
 
   const email = profile.email || profile.user?.email || "";
-  const accountStatus =
-    profile.account_status || profile.status || "Active";
+  const accountStatus = profile.account_status || profile.status || "Active";
 
   const request = useCallback(async (endpoint, options = {}) => {
     const token = getToken();
@@ -85,15 +129,13 @@ function HeadSetting() {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(
-        data.message || data.error || "Something went wrong."
-      );
+      throw new Error(data.message || data.error || "Something went wrong.");
     }
 
     return data;
   }, []);
 
-  // Load actual profile and saved settings
+  // LOAD PROFILE AND SETTINGS
   const fetchSettings = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -102,7 +144,10 @@ function HeadSetting() {
       const user = getUser();
       setProfile(user);
 
-      // Existing Channel Head profile endpoint
+      if (!user.id) {
+        throw new Error("Channel Head account not found. Please login again.");
+      }
+
       const profileResponse = await request(
         `/channel-head/profile/${user.id}`
       );
@@ -118,10 +163,7 @@ function HeadSetting() {
         ...actualProfile,
       }));
 
-      // Settings endpoint
-      const settingsResponse = await request(
-        `/channel-head/settings`
-      );
+      const settingsResponse = await request("/channel-head/settings");
 
       const actualSettings =
         settingsResponse.settings ||
@@ -166,7 +208,7 @@ function HeadSetting() {
     setSavedMessage("");
   };
 
-  // Save preferences to backend
+  // SAVE SETTINGS
   const saveSettings = async () => {
     setSaving(true);
     setSavedMessage("");
@@ -191,6 +233,7 @@ function HeadSetting() {
     }
   };
 
+  // RESET SETTINGS
   const resetSettings = async () => {
     const confirmed = window.confirm(
       "Are you sure you want to reset all settings to default?"
@@ -199,7 +242,6 @@ function HeadSetting() {
     if (!confirmed) return;
 
     setSettings(defaultSettings);
-
     setSaving(true);
     setError("");
 
@@ -218,7 +260,7 @@ function HeadSetting() {
     }
   };
 
-  // Generate new Channel Head registration code
+  // GENERATE CHANNEL HEAD REGISTRATION CODE
   const generateRegistrationCode = async () => {
     const confirmed = window.confirm(
       "Generate a new Channel Head registration code? Any previous unused code will become invalid."
@@ -234,9 +276,7 @@ function HeadSetting() {
     try {
       const response = await request(
         "/channel-head/generate-registration-code",
-        {
-          method: "POST",
-        }
+        { method: "POST" }
       );
 
       if (!response.registration_code) {
@@ -254,91 +294,159 @@ function HeadSetting() {
     }
   };
 
-  // Copy registration code
+  // COPY REGISTRATION CODE
   const copyRegistrationCode = async () => {
     try {
       await navigator.clipboard.writeText(registrationCode);
       setCodeMessage("Registration code copied successfully!");
       setCodeError("");
     } catch {
-      setCodeError(
-        "Unable to copy code. Please copy it manually."
-      );
+      setCodeError("Unable to copy code. Please copy it manually.");
     }
   };
 
-  // Change email through backend
+  // OPEN EMAIL MODAL
+  const openEmailModal = () => {
+    setNewEmail("");
+    setModalError("");
+    setModalSuccess("");
+    setModal("email");
+  };
+
+  // CHANGE EMAIL
   const changeEmail = async () => {
-    if (
-      !newEmail.trim() ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)
-    ) {
-      alert("Please enter a valid email address.");
+    const trimmedEmail = newEmail.trim().toLowerCase();
+
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setModalError("Please enter a valid email address.");
       return;
     }
 
+    if (trimmedEmail === email.toLowerCase()) {
+      setModalError("New email must be different from your current email.");
+      return;
+    }
+
+    setSaving(true);
+    setModalError("");
+
     try {
-      await request("/channel-head/profile/email", {
-        method: "PUT",
-        body: JSON.stringify({
-          email: newEmail.trim(),
-        }),
-      });
+      const user = getUser();
+
+      const response = await request(
+        `/channel-head/profile/${user.id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            email: trimmedEmail,
+          }),
+        }
+      );
+
+      const updatedProfile =
+        response.profile ||
+        response.user ||
+        response.data ||
+        {};
+
+      const updatedUser = {
+        ...user,
+        ...updatedProfile,
+        email: updatedProfile.email || trimmedEmail,
+      };
+
+      sessionStorage.setItem("emAxisUser", JSON.stringify(updatedUser));
 
       setProfile((previous) => ({
         ...previous,
-        email: newEmail.trim(),
+        ...updatedProfile,
+        email: updatedUser.email,
       }));
 
-      const user = getUser();
-      const updatedUser = {
-        ...user,
-        email: newEmail.trim(),
-      };
+      toast.success("Email address changed successfully!");
 
-      sessionStorage.setItem(
-        "emAxisUser",
-        JSON.stringify(updatedUser)
-      );
-
-      setNewEmail("");
       setModal("");
-      setSavedMessage("Email updated successfully.");
+      setNewEmail("");
+      setModalSuccess("");
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message || "Failed to change email.");
+      setModalError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Change password through backend
+  // OPEN PASSWORD MODAL
+  const openPasswordModal = () => {
+    setCurrentPassword("");
+    setPassword("");
+    setConfirmPassword("");
+
+    setShowCurrentPassword(false);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+
+    setModalError("");
+    setModalSuccess("");
+    setModal("password");
+  };
+
+  // CHANGE PASSWORD
   const changePassword = async () => {
+    if (!currentPassword) {
+      setModalError("Please enter your current password.");
+      return;
+    }
+
     if (password.length < 8) {
-      alert("Password must contain at least 8 characters.");
+      setModalError("New password must contain at least 8 characters.");
       return;
     }
 
     if (password !== confirmPassword) {
-      alert("Passwords do not match.");
+      setModalError("New password and confirm password do not match.");
       return;
     }
 
-    try {
-      await request("/channel-head/profile/change-password", {
-        method: "PUT",
-        body: JSON.stringify({
-          newPassword: password,
-          confirmPassword,
-        }),
-      });
+    if (currentPassword === password) {
+      setModalError("New password must be different from current password.");
+      return;
+    }
 
+    setSaving(true);
+    setModalError("");
+
+    try {
+      const user = getUser();
+
+      await request(
+        `/channel-head/profile/${user.id}/password`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            currentPassword,
+            newPassword: password,
+          }),
+        }
+      );
+
+      toast.success("Password changed successfully!");
+
+      setCurrentPassword("");
       setPassword("");
       setConfirmPassword("");
       setModal("");
-      setSavedMessage("Password changed successfully.");
+
+      setModalSuccess("");
     } catch (err) {
-      alert(err.message);
+      toast.error(err.message || "Failed to change password.");
+      setModalError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
+  // DOWNLOAD ACCOUNT DATA
   const downloadAccountData = () => {
     const data = {
       account: profile,
@@ -361,6 +469,21 @@ function HeadSetting() {
     link.remove();
 
     URL.revokeObjectURL(url);
+  };
+
+  const closeModal = () => {
+    setModal("");
+    setNewEmail("");
+    setCurrentPassword("");
+    setPassword("");
+    setConfirmPassword("");
+
+    setModalError("");
+    setModalSuccess("");
+
+    setShowCurrentPassword(false);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
   };
 
   const notificationItems = [
@@ -422,13 +545,6 @@ function HeadSetting() {
     },
   ];
 
-  const closeModal = () => {
-    setModal("");
-    setNewEmail("");
-    setPassword("");
-    setConfirmPassword("");
-  };
-
   return (
     <div className="head-setting-page">
       {/* PAGE HEADER */}
@@ -442,9 +558,7 @@ function HeadSetting() {
       </div>
 
       {loading && (
-        <div className="hs-message">
-          Loading account settings...
-        </div>
+        <div className="hs-message">Loading account settings...</div>
       )}
 
       {error && (
@@ -487,8 +601,9 @@ function HeadSetting() {
             </div>
 
             <button
+              type="button"
               className="hs-outline-btn"
-              onClick={() => setModal("email")}
+              onClick={openEmailModal}
             >
               ✎ Change Email
             </button>
@@ -513,8 +628,7 @@ function HeadSetting() {
             <div className="hs-row-info">
               <h3>Channel Head Replacement</h3>
               <p>
-                Generate a one-time registration code for the next
-                Channel Head.
+                Generate a one-time registration code for the next Channel Head.
               </p>
             </div>
 
@@ -545,12 +659,7 @@ function HeadSetting() {
                 margin: "12px 0",
               }}
             >
-              <h3
-                style={{
-                  marginBottom: "10px",
-                  color: "#1b50b0",
-                }}
-              >
+              <h3 style={{ marginBottom: "10px", color: "#1b50b0" }}>
                 New Channel Head Registration Code
               </h3>
 
@@ -606,8 +715,9 @@ function HeadSetting() {
             </div>
 
             <button
+              type="button"
               className="hs-outline-btn"
-              onClick={() => setModal("password")}
+              onClick={openPasswordModal}
             >
               ♙ Change Password
             </button>
@@ -684,6 +794,7 @@ function HeadSetting() {
             </span>
 
             <button
+              type="button"
               className="hs-primary-btn"
               onClick={saveSettings}
               disabled={saving}
@@ -778,6 +889,7 @@ function HeadSetting() {
             </div>
 
             <button
+              type="button"
               className="hs-outline-btn"
               onClick={downloadAccountData}
             >
@@ -794,8 +906,10 @@ function HeadSetting() {
             </div>
 
             <button
+              type="button"
               className="hs-outline-btn"
               onClick={() => {
+                sessionStorage.removeItem("emAxisUser");
                 window.location.href = "/login";
               }}
             >
@@ -812,6 +926,7 @@ function HeadSetting() {
             </div>
 
             <button
+              type="button"
               className="hs-danger-btn"
               onClick={() =>
                 alert("Please contact your administrator for account deletion.")
@@ -826,6 +941,7 @@ function HeadSetting() {
       {/* BOTTOM ACTIONS */}
       <div className="hs-bottom-actions">
         <button
+          type="button"
           className="hs-primary-btn hs-save-btn"
           onClick={saveSettings}
           disabled={saving}
@@ -834,6 +950,7 @@ function HeadSetting() {
         </button>
 
         <button
+          type="button"
           className="hs-reset-btn"
           onClick={resetSettings}
           disabled={saving}
@@ -845,77 +962,122 @@ function HeadSetting() {
       {/* MODALS */}
       {modal && (
         <div className="hs-modal-overlay" onClick={closeModal}>
-          <div
-            className="hs-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="hs-modal" onClick={(e) => e.stopPropagation()}>
             <div className="hs-modal-header">
               <h2>
                 {modal === "email" && "Change Email Address"}
                 {modal === "password" && "Change Password"}
-                {modal === "delete" && "Delete Account"}
               </h2>
 
-              <button onClick={closeModal}>×</button>
+              <button type="button" onClick={closeModal}>
+                ×
+              </button>
             </div>
 
-            {modal === "email" && (
-              <div className="hs-modal-body">
-                <label>Current Email</label>
-                <input type="email" value={email} disabled />
+            <div className="hs-modal-body">
+              {modal === "email" && (
+                <>
+                  <label>Current Email</label>
+                  <input type="email" value={email} disabled />
 
-                <label>New Email Address</label>
-                <input
-                  type="email"
-                  placeholder="Enter new email address"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                />
+                  <label>New Email Address</label>
+                  <input
+                    type="email"
+                    placeholder="Enter new email address"
+                    value={newEmail}
+                    onChange={(e) => {
+                      setNewEmail(e.target.value);
+                      setModalError("");
+                    }}
+                  />
 
-                <button className="hs-primary-btn" onClick={changeEmail}>
-                  Update Email
-                </button>
-              </div>
-            )}
+                  {modalError && (
+                    <p className="hs-modal-error">{modalError}</p>
+                  )}
 
-            {modal === "password" && (
-              <div className="hs-modal-body">
-                <label>New Password</label>
-                <input
-                  type="password"
-                  placeholder="Minimum 8 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                  <button
+                    type="button"
+                    className="hs-primary-btn"
+                    onClick={changeEmail}
+                    disabled={saving}
+                  >
+                    {saving ? "Updating..." : "Update Email"}
+                  </button>
+                </>
+              )}
 
-                <label>Confirm Password</label>
-                <input
-                  type="password"
-                  placeholder="Confirm new password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
+              {modal === "password" && (
+                <>
+                  <PasswordField
+                    label="Current Password"
+                    value={currentPassword}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      setModalError("");
+                    }}
+                    visible={showCurrentPassword}
+                    onToggle={() =>
+                      setShowCurrentPassword((previous) => !previous)
+                    }
+                    placeholder="Enter current password"
+                  />
 
-                <button className="hs-primary-btn" onClick={changePassword}>
-                  Update Password
-                </button>
-              </div>
-            )}
+                  <PasswordField
+                    label="New Password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setModalError("");
+                    }}
+                    visible={showPassword}
+                    onToggle={() =>
+                      setShowPassword((previous) => !previous)
+                    }
+                    placeholder="Minimum 8 characters"
+                  />
 
-            {modal === "delete" && (
-              <div className="hs-modal-body">
-                <p className="hs-delete-warning">
-                  Account deletion must be handled by an authorized administrator.
-                </p>
+                  <PasswordField
+                    label="Confirm New Password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setModalError("");
+                    }}
+                    visible={showConfirmPassword}
+                    onToggle={() =>
+                      setShowConfirmPassword((previous) => !previous)
+                    }
+                    placeholder="Re-enter new password"
+                  />
 
-                <button className="hs-danger-btn" onClick={closeModal}>
-                  Close
-                </button>
-              </div>
-            )}
+                  {modalError && (
+                    <p className="hs-modal-error">{modalError}</p>
+                  )}
+
+                  <button
+                    type="button"
+                    className="hs-primary-btn"
+                    onClick={changePassword}
+                    disabled={saving}
+                  >
+                    {saving ? "Updating..." : "Update Password"}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
+
+      {/* TOASTIFY CONTAINER */}
+      <ToastContainer
+        position="top-right"
+        autoClose={3000}
+        newestOnTop
+        closeOnClick
+        pauseOnHover
+        theme="colored"
+      />
     </div>
   );
 }
