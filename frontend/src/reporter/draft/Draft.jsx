@@ -1,5 +1,11 @@
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+getStoredUser
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./draft.css";
@@ -45,11 +51,13 @@ function formatTime(value) {
 }
 
 function mapDraft(record) {
+  const id = record.id ?? record.news_id;
+
   return {
-    id: record.id ?? record.news_id,
-    displayId: `DRF${String(record.id ?? record.news_id).padStart(3, "0")}`,
-    title: record.news_slug || record.title || "",
-    format: record.news_format || record.format || "",
+    id,
+    displayId: String(id).padStart(3, ),
+    title: record.news_slug || record.title || "Untitled News",
+    format: record.news_format || record.format || "—",
     createdAt: record.created_at || record.createdAt,
     updatedAt:
       record.updated_at ||
@@ -58,38 +66,66 @@ function mapDraft(record) {
       record.createdAt,
     location: record.location || "",
     eventDate: record.event_date || record.eventDate || "",
-    script: record.script || "",
-    breakingNews: Boolean(record.breaking_news ?? record.breakingNews),
+    script:
+      record.script ||
+      record.news_script ||
+      record.content ||
+      "",
+    breakingNews: Boolean(
+      record.breaking_news ?? record.breakingNews
+    ),
     mediaFiles: record.media_files || record.mediaFiles || {},
     status: "In Progress",
-
-    // Original database record is passed to My News.
     raw: record,
   };
 }
 
 function Draft() {
   const navigate = useNavigate();
+  const menuRef = useRef(null);
 
   const [drafts, setDrafts] = useState([]);
   const [search, setSearch] = useState("");
   const [formatFilter, setFormatFilter] = useState("All Formats");
   const [currentPage, setCurrentPage] = useState(1);
+
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const [deletingId, setDeletingId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
+  const [openActionId, setOpenActionId] = useState(null);
+  const [menuPosition, setMenuPosition] = useState({
+    top: 0,
+    left: 0,
+  });
+
   const user = useMemo(() => getStoredUser(), []);
   const currentUser = user?.user || user;
-  const reporterId = currentUser?.id;
-  const userRole = currentUser?.role;
 
+  const reporterId =
+    currentUser?.id ??
+    currentUser?.user_id ??
+    currentUser?.userId;
+
+  const userRole = String(currentUser?.role || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+  // FETCH DRAFTS
   const fetchDrafts = useCallback(async () => {
-    if (!reporterId || userRole !== "reporter") {
+    if (
+      !reporterId ||
+      !Number.isInteger(Number(reporterId)) ||
+      userRole !== "reporter"
+    ) {
       setDrafts([]);
-      setError("Please log in with your Reporter account to view drafts.");
+      setError(
+        "Please log in with your Reporter account to view drafts."
+      );
       setLoading(false);
       return;
     }
@@ -98,14 +134,29 @@ function Draft() {
     setError("");
 
     try {
+      const token = sessionStorage.getItem("token");
+
       const response = await fetch(
-        `${API_BASE}/api/news/drafts/${reporterId}`
+        `${API_BASE}/api/news/drafts/${encodeURIComponent(
+          reporterId
+        )}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+        }
       );
 
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok || result.success !== true) {
-        throw new Error(result.message || "Unable to load drafts.");
+        throw new Error(
+          result.message || "Unable to load drafts."
+        );
       }
 
       const loadedDrafts = Array.isArray(result.drafts)
@@ -119,6 +170,7 @@ function Draft() {
         "Unable to connect to the server. Check whether the backend is running.";
 
       setError(message);
+      setDrafts([]);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -129,6 +181,38 @@ function Draft() {
     fetchDrafts();
   }, [fetchDrafts]);
 
+  // CLOSE THREE-DOT MENU WHEN CLICKING OUTSIDE
+  useEffect(() => {
+    if (!openActionId) return;
+
+    const handleOutsideClick = (event) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setOpenActionId(null);
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setOpenActionId(null);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener(
+        "mousedown",
+        handleOutsideClick
+      );
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openActionId]);
+
+  // SEARCH AND FORMAT FILTER
   const filteredDrafts = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -145,6 +229,7 @@ function Draft() {
     });
   }, [drafts, search, formatFilter]);
 
+  // PAGINATION
   const totalPages = Math.max(
     1,
     Math.ceil(filteredDrafts.length / ROWS_PER_PAGE)
@@ -158,8 +243,10 @@ function Draft() {
     startIndex + ROWS_PER_PAGE
   );
 
-  // VIEW: Open the selected draft in My News.
+  // VIEW DRAFT
   const handleView = (draft) => {
+    setOpenActionId(null);
+
     if (draft.id == null || draft.id === "") {
       toast.error("Draft ID not found. Unable to open this draft.");
       return;
@@ -175,9 +262,14 @@ function Draft() {
     });
   };
 
-  // EDIT: Keep the existing edit workflow.
+  // EDIT DRAFT
   const handleContinueEdit = (draft) => {
-    toast.info(`Opening ${draft.displayId} for editing.`);
+    setOpenActionId(null);
+
+    if (draft.id == null || draft.id === "") {
+      toast.error("Draft ID not found. Unable to edit this draft.");
+      return;
+    }
 
     navigate("/reporter/news-workspace", {
       state: {
@@ -196,34 +288,59 @@ function Draft() {
     });
   };
 
-  // DELETE: Keep the existing delete workflow.
+  // OPEN DELETE CONFIRMATION
+  const askDeleteConfirmation = (draft) => {
+    setOpenActionId(null);
+    setConfirmDelete(draft);
+  };
+
+  // DELETE DRAFT
   const handleDelete = async (draft) => {
-    setConfirmDelete(null);
+    if (!draft?.id) {
+      toast.error("Draft ID not found.");
+      return;
+    }
+
     setDeletingId(draft.id);
+    setConfirmDelete(null);
     setNotice("");
     setError("");
 
     try {
+      const token = sessionStorage.getItem("token");
+
       const response = await fetch(
-        `${API_BASE}/api/news/drafts/${draft.id}?reporterId=${encodeURIComponent(
-          reporterId
-        )}`,
-        { method: "DELETE" }
+        `${API_BASE}/api/news/drafts/${encodeURIComponent(
+          draft.id
+        )}?reporterId=${encodeURIComponent(reporterId)}`,
+        {
+          method: "DELETE",
+          headers: {
+            Accept: "application/json",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+        }
       );
 
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok || result.success !== true) {
-        throw new Error(result.message || "Unable to delete draft.");
+        throw new Error(
+          result.message || "Unable to delete draft."
+        );
       }
 
       setDrafts((previous) =>
-        previous.filter((item) => item.id !== draft.id)
+        previous.filter(
+          (item) => String(item.id) !== String(draft.id)
+        )
       );
 
       setCurrentPage(1);
-      setNotice(`${draft.displayId} has been deleted.`);
-      toast.success(`${draft.displayId} deleted successfully.`);
+      setNotice(`Draft ${draft.displayId} has been deleted.`);
+      toast.success("Draft deleted successfully.");
     } catch (err) {
       const message = err.message || "Unable to delete draft.";
       setError(message);
@@ -233,10 +350,7 @@ function Draft() {
     }
   };
 
-  const askDeleteConfirmation = (draft) => {
-    setConfirmDelete(draft);
-  };
-
+  // RESET FILTERS
   const clearFilters = () => {
     setSearch("");
     setFormatFilter("All Formats");
@@ -249,8 +363,33 @@ function Draft() {
     (draft) => draft.status === "In Progress"
   ).length;
 
+  const openActionMenu = (event, draft) => {
+    if (openActionId === draft.id) {
+      setOpenActionId(null);
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    const menuWidth = 150;
+    const estimatedMenuHeight = 145;
+
+    let left = rect.right - menuWidth;
+    let top = rect.bottom + 6;
+
+    if (left < 8) left = 8;
+
+    if (top + estimatedMenuHeight > window.innerHeight) {
+      top = rect.top - estimatedMenuHeight - 6;
+    }
+
+    setMenuPosition({ top, left });
+    setOpenActionId(draft.id);
+  };
+
   return (
     <div className="main draft-page">
+      {/* PAGE HEADER */}
       <div className="draft-page-header">
         <div className="draft-heading">
           <div className="draft-heading-icon">▤</div>
@@ -295,30 +434,31 @@ function Draft() {
           </div>
 
           <div className="draft-filter">
-            <span>▽</span>
+              <span className="draft-filter-icon">▽</span>
 
-            <select
-              value={formatFilter}
-              onChange={(event) => {
-                setFormatFilter(event.target.value);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter by format"
-            >
-              <option value="All Formats">All Formats</option>
+              <select
+                value={formatFilter}
+                onChange={(event) => {
+                  setFormatFilter(event.target.value);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filter by format"
+              >
+                <option value="All Formats">All Formats</option>
 
-              {[...new Set(drafts.map((draft) => draft.format))]
-                .filter(Boolean)
-                .map((format) => (
-                  <option key={format} value={format}>
-                    {format}
-                  </option>
-                ))}
-            </select>
-          </div>
+                {[...new Set(drafts.map((draft) => draft.format))]
+                  .filter(Boolean)
+                  .map((format) => (
+                    <option key={format} value={format}>
+                      {format}
+                    </option>
+                  ))}
+              </select>
+            </div>
         </div>
       </div>
 
+      {/* SUCCESS NOTICE */}
       {notice && (
         <div className="draft-notice" role="status">
           <span>✓</span>
@@ -334,8 +474,9 @@ function Draft() {
         </div>
       )}
 
+      {/* ERROR NOTICE */}
       {error && (
-        <div className="draft-notice" role="alert">
+        <div className="draft-notice draft-error-notice" role="alert">
           <p>{error}</p>
 
           <button
@@ -343,73 +484,88 @@ function Draft() {
             onClick={fetchDrafts}
             disabled={loading}
           >
-            Retry
+            {loading ? "Loading..." : "Retry"}
           </button>
         </div>
       )}
 
+      {/* DELETE CONFIRMATION */}
       {confirmDelete && (
         <div
-          className="draft-notice"
+          className="draft-delete-confirm"
           role="alertdialog"
           aria-label="Confirm draft deletion"
         >
-          <p>
-            Delete {confirmDelete.displayId}
-            {confirmDelete.title ? ` — "${confirmDelete.title}"` : ""}?
-          </p>
+          <div>
+            <strong>Delete Draft?</strong>
+            <p>
+              Are you sure you want to delete {confirmDelete.displayId}
+              {confirmDelete.title
+                ? ` — "${confirmDelete.title}"?`
+                : "?"}
+            </p>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => handleDelete(confirmDelete)}
-            disabled={deletingId !== null}
-          >
-            {deletingId === confirmDelete.id
-              ? "Deleting..."
-              : "Confirm Delete"}
-          </button>
+          <div className="draft-confirm-actions">
+            <button
+              type="button"
+              className="draft-confirm-delete"
+              onClick={() => handleDelete(confirmDelete)}
+              disabled={deletingId !== null}
+            >
+              {deletingId === confirmDelete.id
+                ? "Deleting..."
+                : "Delete"}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(null)}
-            disabled={deletingId !== null}
-          >
-            Cancel
-          </button>
+            <button
+              type="button"
+              className="draft-confirm-cancel"
+              onClick={() => setConfirmDelete(null)}
+              disabled={deletingId !== null}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
+      {/* SUMMARY CARDS */}
       <div className="draft-summary-grid">
-        <div className="draft-summary-card">
+        <div className="draft-summary-card draft-card-blue">
           <div className="draft-summary-icon icon-blue">▤</div>
-          <div>
+
+          <div className="draft-summary-details">
             <span>Total Drafts</span>
             <h3>{drafts.length}</h3>
             <p>All saved news drafts</p>
           </div>
         </div>
 
-        <div className="draft-summary-card">
+        <div className="draft-summary-card draft-card-green">
           <div className="draft-summary-icon icon-green">✎</div>
-          <div>
+
+          <div className="draft-summary-details">
             <span>In Progress</span>
             <h3>{inProgressCount}</h3>
             <p>Ready to continue editing</p>
           </div>
         </div>
 
-        <div className="draft-summary-card">
+        <div className="draft-summary-card draft-card-purple">
           <div className="draft-summary-icon icon-purple">⌕</div>
-          <div>
+
+          <div className="draft-summary-details">
             <span>Filtered Results</span>
             <h3>{filteredDrafts.length}</h3>
             <p>Matching your search</p>
           </div>
         </div>
 
-        <div className="draft-summary-card">
+        <div className="draft-summary-card draft-card-orange">
           <div className="draft-summary-icon icon-orange">◷</div>
-          <div>
+
+          <div className="draft-summary-details">
             <span>Not Submitted</span>
             <h3>{drafts.length}</h3>
             <p>Saved in your Draft list</p>
@@ -417,6 +573,7 @@ function Draft() {
         </div>
       </div>
 
+      {/* DRAFT TABLE */}
       <div className="draft-table-card">
         <div className="draft-table-heading">
           <div>
@@ -434,13 +591,13 @@ function Draft() {
           <table className="draft-table">
             <thead>
               <tr>
-                <th>News ID</th>
-                <th>News Slug</th>
-                <th>Format</th>
-                <th>Created Date</th>
-                <th>Last Updated Date</th>
-                <th>News Status</th>
-                <th>Action</th>
+                <th>NEWS ID</th>
+                <th>NEWS SLUG</th>
+                <th>FORMAT</th>
+                <th>CREATED DATE</th>
+                <th>LAST UPDATED DATE</th>
+                <th>NEWS STATUS</th>
+                <th className="draft-action-heading">ACTIONS</th>
               </tr>
             </thead>
 
@@ -455,16 +612,16 @@ function Draft() {
                 visibleDrafts.map((draft) => (
                   <tr key={draft.id}>
                     <td>
-                      <span className="draft-id">{draft.displayId}</span>
+                      <span className="draft-id">
+                        {draft.displayId}
+                      </span>
                     </td>
 
+                    {/* NEWS SLUG: NO EXTRA ICON BOX */}
                     <td>
-                      <div className="draft-news-cell">
-                        <div className="draft-news-thumbnail">▤</div>
-                        <span className="draft-news-title">
-                          {draft.title}
-                        </span>
-                      </div>
+                      <span className="draft-news-title">
+                        {draft.title}
+                      </span>
                     </td>
 
                     <td>
@@ -494,37 +651,20 @@ function Draft() {
                       </span>
                     </td>
 
+                    {/* THREE DOT ACTION MENU */}
                     <td>
                       <div className="draft-actions">
                         <button
                           type="button"
-                          className="draft-action-button draft-view-button"
-                          onClick={() => handleView(draft)}
-                          title="View draft in My News"
-                          aria-label={`View ${draft.displayId} in My News`}
-                        >
-                          👀
-                        </button>
-
-                        <button
-                          type="button"
-                          className="draft-action-button draft-edit-button"
-                          onClick={() => handleContinueEdit(draft)}
-                          title="Continue editing"
-                          aria-label={`Continue editing ${draft.displayId}`}
-                        >
-                          ✎
-                        </button>
-
-                        <button
-                          type="button"
-                          className="draft-action-button draft-delete-button"
-                          onClick={() => askDeleteConfirmation(draft)}
+                          className="draft-three-dot-button"
+                          onClick={(event) =>
+                            openActionMenu(event, draft)
+                          }
+                          aria-label={`Actions for draft ${draft.displayId}`}
+                          aria-expanded={openActionId === draft.id}
                           disabled={deletingId === draft.id}
-                          title="Delete draft"
-                          aria-label={`Delete ${draft.displayId}`}
                         >
-                          {deletingId === draft.id ? "…" : "🗑"}
+                          ⋮
                         </button>
                       </div>
                     </td>
@@ -545,8 +685,8 @@ function Draft() {
                       {error
                         ? "Check your backend connection and try again."
                         : drafts.length === 0
-                        ? "Your saved drafts will appear here."
-                        : "Try a different search or format filter."}
+                          ? "Your saved drafts will appear here."
+                          : "Try a different search or format filter."}
                     </p>
 
                     {error ? (
@@ -565,6 +705,7 @@ function Draft() {
           </table>
         </div>
 
+        {/* TABLE FOOTER */}
         <div className="draft-table-footer">
           <span>
             {filteredDrafts.length === 0
@@ -593,7 +734,9 @@ function Draft() {
               type="button"
               disabled={safePage >= totalPages || loading}
               onClick={() =>
-                setCurrentPage((page) => Math.min(totalPages, page + 1))
+                setCurrentPage((page) =>
+                  Math.min(totalPages, page + 1)
+                )
               }
               aria-label="Next page"
             >
@@ -602,6 +745,59 @@ function Draft() {
           </div>
         </div>
       </div>
+
+      {/* THREE DOT DROPDOWN */}
+      {openActionId && (
+        <div
+          className="draft-action-dropdown"
+          ref={menuRef}
+          style={{
+            position: "fixed",
+            top: `${menuPosition.top}px`,
+            left: `${menuPosition.left}px`,
+          }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          {(() => {
+            const selectedDraft = drafts.find(
+              (item) => String(item.id) === String(openActionId)
+            );
+
+            if (!selectedDraft) return null;
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleView(selectedDraft)}
+                >
+                  <span>👁</span>
+                  View
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleContinueEdit(selectedDraft)}
+                >
+                  <span>✎</span>
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  className="draft-dropdown-delete"
+                  onClick={() =>
+                    askDeleteConfirmation(selectedDraft)
+                  }
+                >
+                  <span>🗑</span>
+                  Delete
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }

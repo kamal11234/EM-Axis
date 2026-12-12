@@ -1,13 +1,15 @@
-
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./dashboard.css";
-import repoimg from "../../assets/repoimg.png";
+import RepoBanner from "../../assets/RepoBanner.png";
 
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/$/, "");
+
+const NEWS_FORMATS = ["AV", "AVB", "TikTak", "WKT", "PKG", "One-to-One"];
 
 function getStoredUser() {
   try {
@@ -21,13 +23,15 @@ function normalizeStatus(value) {
   const status = String(value || "").trim().toLowerCase();
 
   if (
-    status === "correction required" ||
-    status === "correction_required"
+    status === "correction_required" ||
+    status === "correction required"
   ) {
     return "Correction Required";
   }
 
-  if (status === "in review") return "Pending";
+  if (status === "in review" || status === "in_review") {
+    return "Pending";
+  }
 
   return status
     ? status.charAt(0).toUpperCase() + status.slice(1)
@@ -35,13 +39,10 @@ function normalizeStatus(value) {
 }
 
 function formatDate(value) {
-  if (!value) return "Date not available";
+  if (!value) return "—";
 
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Date not available";
-  }
+  if (Number.isNaN(date.getTime())) return "—";
 
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -50,24 +51,11 @@ function formatDate(value) {
   });
 }
 
-function timeAgo(value) {
-  if (!value) return "Recently";
+function getDateValue(value) {
+  if (!value) return "";
 
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "Recently";
-
-  const seconds = Math.max(
-    0,
-    Math.floor((Date.now() - date.getTime()) / 1000)
-  );
-
-  if (seconds < 60) return "Just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
-  if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
-
-  return formatDate(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
 }
 
 function getResponseArray(data, key) {
@@ -77,42 +65,81 @@ function getResponseArray(data, key) {
   return [];
 }
 
+function createSlug(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "untitled-news";
+}
+
 function normalizeNews(item, isDraft = false) {
+  const title =
+    item.title ||
+    item.headline ||
+    item.news_title ||
+    item.news_slug ||
+    item.newsSlug ||
+    "Untitled News";
+
+  const submittedDate =
+    item.submitted_at ||
+    item.submittedAt ||
+    item.created_at ||
+    item.createdAt ||
+    item.event_date ||
+    item.eventDate ||
+    "";
+
+  const updatedDate =
+    item.updated_at ||
+    item.updatedAt ||
+    item.last_updated ||
+    item.lastUpdated ||
+    submittedDate;
+
   return {
     ...item,
     id: item.id ?? item.news_id ?? item.draft_id,
-    title:
-      item.title ||
-      item.news_slug ||
-      item.newsSlug ||
-      "Untitled News",
+    displayId: item.news_id ?? item.id ?? item.draft_id,
+    title,
+    slug: item.news_slug || item.newsSlug || item.slug || createSlug(title),
     type:
       item.format ||
       item.news_format ||
       item.newsFormat ||
-      "Text",
-    area: item.location || "Location not specified",
-    date:
-      item.updated_at ||
-      item.created_at ||
-      item.event_date ||
-      item.eventDate ||
-      "",
+      item.category ||
+      "—",
+    area:
+      item.location ||
+      item.area ||
+      item.city ||
+      item.region ||
+      "—",
+    submittedDate,
+    updatedDate,
     status: isDraft ? "Draft" : normalizeStatus(item.status),
+    thumbnail:
+      item.thumbnail_url ||
+      item.thumbnail ||
+      item.image_url ||
+      item.image ||
+      item.cover_image ||
+      item.coverImage ||
+      "",
     isDraft,
   };
 }
 
+function getStatusClass(status) {
+  return String(status || "pending")
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+}
+
 function Dashboard() {
   const navigate = useNavigate();
-
-  const [showFilters, setShowFilters] = useState(true);
-  const [searchText, setSearchText] = useState("");
-  const [newsType, setNewsType] = useState("All");
-  const [status, setStatus] = useState("All");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-
+ 
   const storedUser = useMemo(() => getStoredUser(), []);
   const currentUser = storedUser?.user || storedUser;
   const reporterId = currentUser?.id;
@@ -133,11 +160,25 @@ function Dashboard() {
   const [newsError, setNewsError] = useState("");
   const [notificationError, setNotificationError] = useState("");
 
-  // FETCH SUBMITTED NEWS AND DRAFTS
+  const [searchText, setSearchText] = useState("");
+  const [newsType, setNewsType] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
+
+const [actionMenuPosition, setActionMenuPosition] = useState({
+  top: 0,
+  left: 0,
+});
+  
+
+  // Load reporter news and drafts from backend.
   useEffect(() => {
     let cancelled = false;
 
-    async function loadDashboardNews() {
+    async function loadNews() {
       if (!reporterId) {
         setNews([]);
         setDrafts([]);
@@ -170,47 +211,44 @@ function Dashboard() {
 
         if (cancelled) return;
 
-        const submittedNews = getResponseArray(newsData, "news").map(
-          (item) => normalizeNews(item, false)
+        setNews(
+          getResponseArray(newsData, "news").map((item) =>
+            normalizeNews(item, false)
+          )
         );
 
-        const reporterDrafts = getResponseArray(draftsData, "drafts").map(
-          (item) => normalizeNews(item, true)
+        setDrafts(
+          getResponseArray(draftsData, "drafts").map((item) =>
+            normalizeNews(item, true)
+          )
         );
-
-        setNews(submittedNews);
-        setDrafts(reporterDrafts);
       } catch (error) {
         if (!cancelled) {
-          const message =
-            error.message ||
-            "Could not connect to the backend. Please check the server.";
-
-          setNewsError(message);
           setNews([]);
           setDrafts([]);
-          toast.error(message);
+          setNewsError(error.message || "Unable to connect to the backend.");
+          toast.error(error.message || "Unable to load news.");
         }
       } finally {
         if (!cancelled) setLoadingNews(false);
       }
     }
 
-    loadDashboardNews();
+    loadNews();
 
     return () => {
       cancelled = true;
     };
   }, [reporterId]);
 
-  // FETCH NOTIFICATIONS
+  // Load notifications from backend.
   useEffect(() => {
     let cancelled = false;
 
     async function loadNotifications() {
       if (!reporterId) {
         setNotifications([]);
-        setNotificationError("Log in again to view notifications.");
+        setNotificationError("Please log in again to view notifications.");
         setLoadingNotifications(false);
         return;
       }
@@ -222,7 +260,6 @@ function Dashboard() {
         const response = await fetch(
           `${API_URL}/api/notifications/reporter/${reporterId}`
         );
-
         const data = await response.json();
 
         if (!response.ok || data.success === false) {
@@ -234,13 +271,10 @@ function Dashboard() {
         }
       } catch (error) {
         if (!cancelled) {
-          const message =
-            error.message ||
-            "Notifications could not be loaded. Please check the backend.";
-
           setNotifications([]);
-          setNotificationError(message);
-          toast.error(message);
+          setNotificationError(
+            error.message || "Unable to load notifications."
+          );
         }
       } finally {
         if (!cancelled) setLoadingNotifications(false);
@@ -254,83 +288,137 @@ function Dashboard() {
     };
   }, [reporterId]);
 
-  // COMBINE NEWS AND DRAFTS
-  const allNews = useMemo(
-    () => [...drafts, ...news],
-    [drafts, news]
-  );
+  // Close the three-dot menu when clicking outside it.
+  useEffect(() => {
+  function handleOutsideClick(event) {
+    if (
+      !event.target.closest(".action-menu-wrapper") &&
+      !event.target.closest(".action-dropdown")
+    ) {
+      setOpenMenuId(null);
+    }
+  }
 
-  // SEARCH AND FILTER
-  const filteredNews = useMemo(() => {
-    const search = searchText.toLowerCase().trim();
+  function handleEscape(event) {
+    if (event.key === "Escape") {
+      setOpenMenuId(null);
+    }
+  }
 
-    return allNews.filter((item) => {
-      const title = String(item.title || "").toLowerCase();
-      const type = String(item.type || "").toLowerCase();
-      const area = String(item.area || "").toLowerCase();
-      const itemStatus = String(item.status || "").toLowerCase();
-      const itemDate = item.date ? String(item.date).slice(0, 10) : "";
+  document.addEventListener("mousedown", handleOutsideClick);
+  document.addEventListener("keydown", handleEscape);
 
-      const matchesSearch =
-        title.includes(search) ||
-        type.includes(search) ||
-        area.includes(search) ||
-        itemStatus.includes(search) ||
-        String(item.id ?? "").includes(search);
-
-      const matchesType =
-        newsType === "All" || type === newsType.toLowerCase();
-
-      const matchesStatus =
-        status === "All" || itemStatus === status.toLowerCase();
-
-      const matchesFromDate = !fromDate || itemDate >= fromDate;
-      const matchesToDate = !toDate || itemDate <= toDate;
-
-      return (
-        matchesSearch &&
-        matchesType &&
-        matchesStatus &&
-        matchesFromDate &&
-        matchesToDate
-      );
-    });
-  }, [allNews, searchText, newsType, status, fromDate, toDate]);
-
-  const clearFilters = () => {
-    setSearchText("");
-    setNewsType("All");
-    setStatus("All");
-    setFromDate("");
-    setToDate("");
-    toast.info("All filters have been cleared.");
+  return () => {
+    document.removeEventListener("mousedown", handleOutsideClick);
+    document.removeEventListener("keydown", handleEscape);
   };
+}, []);
 
-  // STATUS COUNTS
+  const allNews = useMemo(() => {
+    const combined = [...drafts, ...news];
+
+    return combined.sort((a, b) => {
+      const dateA = new Date(a.updatedDate || a.submittedDate || 0).getTime();
+      const dateB = new Date(b.updatedDate || b.submittedDate || 0).getTime();
+      return dateB - dateA;
+    });
+  }, [drafts, news]);
+
   const statusCounts = useMemo(() => {
-    const count = (statusName) =>
+    const count = (name) =>
       allNews.filter(
-        (item) =>
-          String(item.status).toLowerCase() === statusName.toLowerCase()
+        (item) => item.status.toLowerCase() === name.toLowerCase()
       ).length;
 
     return {
-      Draft: count("Draft"),
-      Pending: count("Pending"),
-      Approved: count("Approved"),
+      total: allNews.length,
       Published: count("Published"),
+      Pending: count("Pending"),
+      Draft: count("Draft"),
+      Approved: count("Approved"),
       Rejected: count("Rejected"),
       "Correction Required": count("Correction Required"),
     };
   }, [allNews]);
 
-  const statusCards = [
-    { name: "Draft", icon: "📝", className: "draft" },
-    { name: "Pending", icon: "⏳", className: "pending" },
-    { name: "Approved", icon: "✓", className: "approved" },
-    { name: "Published", icon: "◉", className: "published" },
-    { name: "Rejected", icon: "!", className: "rejected" },
-  ];
+  const filteredNews = useMemo(() => {
+    const search = searchText.toLowerCase().trim();
+
+    return allNews.filter((item) => {
+      const matchesSearch =
+        String(item.title).toLowerCase().includes(search) ||
+        String(item.slug).toLowerCase().includes(search) ||
+        String(item.type).toLowerCase().includes(search) ||
+        String(item.area).toLowerCase().includes(search) ||
+        String(item.displayId).toLowerCase().includes(search) ||
+        String(item.status).toLowerCase().includes(search);
+
+      const matchesType =
+        newsType === "All" ||
+        String(item.type).toLowerCase() === newsType.toLowerCase();
+
+      const matchesStatus =
+        statusFilter === "All" ||
+        item.status.toLowerCase() === statusFilter.toLowerCase();
+
+      const itemDate = getDateValue(item.submittedDate);
+      const matchesFrom = !fromDate || (itemDate && itemDate >= fromDate);
+      const matchesTo = !toDate || (itemDate && itemDate <= toDate);
+
+      return (
+        matchesSearch &&
+        matchesType &&
+        matchesStatus &&
+        matchesFrom &&
+        matchesTo
+      );
+    });
+  }, [allNews, searchText, newsType, statusFilter, fromDate, toDate]);
+
+  const recentNews = filteredNews.slice(0, 8);
+
+  const clearFilters = () => {
+    setSearchText("");
+    setNewsType("All");
+    setStatusFilter("All");
+    setFromDate("");
+    setToDate("");
+  };
+
+  const handleViewNews = (item) => {
+    if (item?.id == null) {
+      toast.error("News ID not found. Please refresh the dashboard.");
+      return;
+    }
+
+    setOpenMenuId(null);
+
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: item.id,
+        isDraft: Boolean(item.isDraft),
+        newsDetails: item,
+      },
+    });
+  };
+
+  const handleEditNews = (item) => {
+    if (!["Draft", "Correction Required"].includes(item.status)) return;
+
+    setOpenMenuId(null);
+
+    navigate("/reporter/create-news", {
+      state: {
+        mode: "edit",
+        newsId: item.id,
+        isDraft: Boolean(item.isDraft),
+        newsDetails: item,
+      },
+    });
+  };
+
+  const canEdit = (item) =>
+    item.status === "Draft" || item.status === "Correction Required";
 
   const getNotificationTitle = (item) =>
     item.title ||
@@ -347,323 +435,628 @@ function Dashboard() {
   const getNotificationDate = (item) =>
     item.created_at || item.createdAt || item.timestamp;
 
-  // OPEN SELECTED NEWS IN MY NEWS PAGE
-  const handleViewNews = (item) => {
-    if (!item || item.id == null) {
-      toast.error("News ID not found. Please refresh the dashboard.");
-      return;
+  const timeAgo = (value) => {
+    if (!value) return "Recently";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Recently";
+
+    const seconds = Math.max(
+      0,
+      Math.floor((Date.now() - date.getTime()) / 1000)
+    );
+
+    if (seconds < 60) return "Just now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
+    if (seconds < 604800) return `${Math.floor(seconds / 86400)} days ago`;
+
+    return formatDate(value);
+  };
+
+  // Build chart values from the actual news records received from backend.
+  const weeklyChart = useMemo(() => {
+    const days = [];
+
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - i);
+
+      const key = date.toISOString().slice(0, 10);
+
+      const submitted = allNews.filter(
+        (item) => getDateValue(item.submittedDate) === key
+      ).length;
+
+      const published = allNews.filter(
+        (item) =>
+          item.status === "Published" &&
+          getDateValue(item.updatedDate) === key
+      ).length;
+
+      const approved = allNews.filter(
+        (item) =>
+          item.status === "Approved" &&
+          getDateValue(item.updatedDate) === key
+      ).length;
+
+      days.push({
+        label: date.toLocaleDateString("en-IN", { weekday: "short" }),
+        submitted,
+        approved,
+        published,
+      });
     }
 
-    navigate("/reporter/my-news", {
-      state: {
-        newsId: item.id,
-        isDraft: Boolean(item.isDraft),
-        newsDetails: item,
-      },
-    });
+    return days;
+  }, [allNews]);
+
+  const maxChartValue = Math.max(
+        1,
+        ...weeklyChart.map((day) =>
+          Math.max(day.submitted, day.approved, day.published)
+        )
+      );
+
+  const linePoints = (key) =>
+    weeklyChart
+      .map((day, index) => {
+        const x = 30 + index * 55;
+        const y = 150 - (day[key] / maxChartValue) * 120;
+        return `${x},${y}`;
+      })
+      .join(" ");
+
+  const donutTotal =
+    statusCounts.Published +
+    statusCounts.Pending +
+    statusCounts.Approved +
+    statusCounts.Rejected +
+    statusCounts.Draft +
+    statusCounts["Correction Required"];
+
+
+  
+  const donutValues = [
+    { value: statusCounts.Published, color: "#8954c7" },
+    { value: statusCounts.Pending, color: "#e8b83f" },
+    { value: statusCounts.Approved, color: "#23965d" },
+    { value: statusCounts.Rejected, color: "#dc424b" },
+    {
+      value: statusCounts["Correction Required"],
+      color: "#e08c15",
+    },
+    { value: statusCounts.Draft, color: "#788393" },
+  ];
+
+  let donutCursor = 0;
+
+  const donutGradient = donutValues
+    .filter((item) => item.value > 0)
+    .map((item) => {
+      const start = donutCursor;
+      donutCursor += (item.value / donutTotal) * 100;
+      return `${item.color} ${start}% ${donutCursor}%`;
+    })
+    .join(", ");
+
+  const donutStyle = {
+    background: donutTotal
+      ? `conic-gradient(${donutGradient})`
+      : "#e9edf4",
   };
+
 
   return (
     <div className="dashboard-content">
-      {/* WELCOME SECTION */}
-      <div className="welcome-section">
-        <div className="welcome-text">
-          <h1>Welcome to EM-AXIS</h1>
-          <h3>{userName}</h3>
-          <p>
-            Create and manage your news
-            <br />
-            stories—all in one place
-          </p>
-        </div>
+      {/* WELCOME BANNER */}
+      {/* WELCOME BANNER */}
+<section className="welcome-section">
+  <img
+    src={RepoBanner}
+    alt="EM-AXIS Reporter Banner"
+    className="welcome-banner-image"
+  />
 
-        <div className="welcome-image">
-          <img src={repoimg} alt="Reporter News" />
-        </div>
-      </div>
+  <div className="welcome-text">
+    <span className="welcome-eyebrow">REPORTER DASHBOARD</span>
+    <h1>Welcome to EM-AXIS</h1>
+    <h3>{userName}</h3>
+    <p>
+      Create, manage and track your news stories
+      <br />
+      from one place.
+    </p>
+  </div>
+</section>
+      {/* STATISTICS */}
+      <section className="dashboard-stats-grid">
+        <article className="dashboard-stat-card total-stat">
+          <div className="stat-card-top">
+            <span className="stat-icon">▤</span>
+            <span className="stat-label">All News</span>
+          </div>
+          <strong>{loadingNews ? "—" : statusCounts.total}</strong>
+          <p>Total news records</p>
+        </article>
 
-      {/* MAIN DASHBOARD */}
-      <div className="dashboard-main-layout">
-        <div className="dashboard-left">
-          <div className="action-section">
-            <button
-              type="button"
-              className="create-news-btn"
-              onClick={() => navigate("/reporter/create-news")}
-            >
-              + Create News
-            </button>
+        <article className="dashboard-stat-card published-stat">
+          <div className="stat-card-top">
+            <span className="stat-icon">✓</span>
+            <span className="stat-label">Published</span>
+          </div>
+          <strong>{loadingNews ? "—" : statusCounts.Published}</strong>
+          <p>Successfully published</p>
+        </article>
 
-            <div className="search-box">
-              <span>⌕</span>
-              <input
-                type="text"
-                placeholder="Search by title, category, or ID"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-              />
+        <article className="dashboard-stat-card pending-stat">
+          <div className="stat-card-top">
+            <span className="stat-icon">◷</span>
+            <span className="stat-label">Pending Review</span>
+          </div>
+          <strong>{loadingNews ? "—" : statusCounts.Pending}</strong>
+          <p>Waiting for review</p>
+        </article>
+
+        <article className="dashboard-stat-card draft-stat">
+          <div className="stat-card-top">
+            <span className="stat-icon">✎</span>
+            <span className="stat-label">Drafts</span>
+          </div>
+          <strong>{loadingNews ? "—" : statusCounts.Draft}</strong>
+          <p>Saved as draft</p>
+        </article>
+
+        <article className="dashboard-stat-card correction-stat">
+          <div className="stat-card-top">
+            <span className="stat-icon">↻</span>
+            <span className="stat-label">Correction Required</span>
+          </div>
+          <strong>
+            {loadingNews ? "—" : statusCounts["Correction Required"]}
+          </strong>
+          <p>Needs your attention</p>
+        </article>
+      </section>
+
+      {/* ANALYTICS */}
+      <section className="dashboard-analytics-grid">
+        <article className="dashboard-panel activity-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>News Activity</h2>
+              <p>Your news activity over the last 7 days</p>
             </div>
-
-            <button
-              type="button"
-              className={`filter-btn ${showFilters ? "active-filter" : ""}`}
-              onClick={() => setShowFilters((current) => !current)}
-            >
-              <span>⚱</span>
-              Filter
-              <span className="filter-arrow">
-                {showFilters ? "⌃" : "⌄"}
-              </span>
-            </button>
+            <span className="panel-period">Last 7 days</span>
           </div>
 
-          {/* FILTERS */}
-          {showFilters && (
-            <div className="filter-section">
-              <div className="filter-field">
-                <label>News Type</label>
-                <select
-                  value={newsType}
-                  onChange={(event) => setNewsType(event.target.value)}
-                >
-                  <option value="All">All</option>
-                  <option value="Text">Text</option>
-                  <option value="Video">Video</option>
-                  <option value="AV">AV</option>
-                  <option value="AVB">AVB</option>
-                  <option value="PKG">PKG</option>
-                  <option value="TikTak">TikTak</option>
-                  <option value="One-to-one">One-to-one</option>
-                  <option value="WKT">WKT</option>
-                </select>
+          {loadingNews ? (
+            <div className="chart-empty">Loading activity...</div>
+          ) : allNews.length === 0 ? (
+            <div className="chart-empty">Your activity will appear here.</div>
+          ) : (
+            <>
+              <div className="activity-legend">
+                <span><i className="legend-submitted" /> Submitted</span>
+                <span><i className="legend-approved" /> Approved</span>
+                <span><i className="legend-published" /> Published</span>
               </div>
 
-              <div className="filter-field">
-                <label>Status</label>
-                <select
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value)}
+              <div className="line-chart-wrap">
+                <svg
+                  className="activity-chart"
+                  viewBox="0 0 390 180"
+                  role="img"
+                  aria-label="News activity chart for the last seven days"
                 >
-                  <option value="All">All</option>
-                  <option value="Draft">Draft</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Approved">Approved</option>
-                  <option value="Published">Published</option>
-                  <option value="Correction Required">Correction Required</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+                  {[30, 70, 110, 150].map((y) => (
+                    <line
+                      key={y}
+                      x1="25"
+                      y1={y}
+                      x2="365"
+                      y2={y}
+                      className="chart-grid-line"
+                    />
+                  ))}
+
+                  <polyline
+                    points={linePoints("submitted")}
+                    className="chart-line-submitted"
+                  />
+                  <polyline
+                    points={linePoints("approved")}
+                    className="chart-line-approved"
+                  />
+                  <polyline
+                    points={linePoints("published")}
+                    className="chart-line-published"
+                  />
+
+                  {weeklyChart.map((day, index) => {
+                    const x = 30 + index * 55;
+                    const ySubmitted =
+                      150 - (day.submitted / maxChartValue) * 120;
+                    const yApproved =
+                       150 - (day.approved / maxChartValue) * 120;
+                    const yPublished =
+                      150 - (day.published / maxChartValue) * 120;
+
+                
+                    return (
+                      <g key={`${day.label}-${index}`}>
+                        <circle
+                          cx={x}
+                          cy={ySubmitted}
+                          r="3.5"
+                          className="chart-dot-submitted"
+                        />
+                        <circle
+                          cx={x}
+                          cy={yApproved}
+                          r="3.5"
+                          className="chart-dot-approved"
+                        />
+                        <circle
+                          cx={x}
+                          cy={yPublished}
+                          r="3.5"
+                          className="chart-dot-published"
+                        />
+                        <text x={x} y="173" textAnchor="middle">
+                          {day.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
               </div>
+            </>
+          )}
+        </article>
 
-              <div className="filter-field date-field">
-                <label>Date range</label>
+        <article className="dashboard-panel status-overview-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>News Status Overview</h2>
+              <p>Breakdown of your news status</p>
+            </div>
+          </div>
 
-                <div className="date-range-box">
-                  <div className="date-part">
-                    <span>▣</span>
-                    <input
-                      type="date"
-                      aria-label="From date"
-                      value={fromDate}
-                      onChange={(event) => setFromDate(event.target.value)}
-                    />
-                  </div>
-
-                  <span className="date-separator">-</span>
-
-                  <div className="date-part">
-                    <input
-                      type="date"
-                      aria-label="To date"
-                      value={toDate}
-                      onChange={(event) => setToDate(event.target.value)}
-                    />
-                  </div>
+          {loadingNews ? (
+            <div className="chart-empty">Loading status...</div>
+          ) : (
+            <div className="status-overview-content">
+              <div className="donut-chart" style={donutStyle}>
+                <div className="donut-hole">
+                  <strong>{donutTotal}</strong>
+                  <span>Total News</span>
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="clear-filter-btn"
-                onClick={clearFilters}
-              >
-                Clear
-              </button>
+              <div className="donut-legend">
+                <div><i className="legend-published" /> Published <b>{statusCounts.Published}</b></div>
+                <div><i className="legend-pending" /> Pending <b>{statusCounts.Pending}</b></div>
+                <div><i className="legend-approved" /> Approved <b>{statusCounts.Approved}</b></div>
+                <div><i className="legend-rejected" /> Rejected <b>{statusCounts.Rejected}</b></div>
+                <div><i className="legend-draft" /> Draft <b>{statusCounts.Draft}</b></div>
+                <div><i className="legend-correction" /> Correction Required <b>{statusCounts["Correction Required"]}</b></div>
+              </div>
             </div>
           )}
+        </article>
+      </section>
 
-          {/* NEWS RESULTS */}
-          <div className="news-results-section">
-            <div className="news-results-header">
-              <div>
-                <h2>News Results</h2>
-                <p>
-                  {loadingNews
-                    ? "Loading news..."
-                    : `${filteredNews.length} news found`}
-                </p>
-              </div>
-            </div>
+      {/* RECENT NEWS TABLE */}
+      <section className="dashboard-panel recent-news-panel">
+        <div className="recent-news-heading">
+          <div>
+            <h2>Recent News</h2>
+            <p>
+              {loadingNews
+                ? "Loading your news..."
+                : `${filteredNews.length} news record(s) found`}
+            </p>
+          </div>
 
-            <div className="news-list">
+          <button
+            type="button"
+            className="create-news-btn"
+            onClick={() => navigate("/reporter/create-news")}
+          >
+            <span>＋</span> Create News
+          </button>
+        </div>
+
+        <div className="news-toolbar">
+          <div className="news-search-box">
+            <span>⌕</span>
+            <input
+              type="text"
+              placeholder="Search by News ID, slug, category or location"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+            />
+          </div>
+
+          <button
+            type="button"
+            className={`table-filter-button ${showFilters ? "selected" : ""}`}
+            onClick={() => setShowFilters((value) => !value)}
+          >
+            <span>☷</span> Filters
+          </button>
+        </div>
+
+        {showFilters && (
+          <div className="dashboard-filter-row">
+            <label>
+              Category
+              <select
+                value={newsType}
+                onChange={(event) => setNewsType(event.target.value)}
+              >
+                <option value="All">All Categories</option>
+                {NEWS_FORMATS.map((format) => (
+                  <option value={format} key={format}>{format}</option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Status
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="All">All Statuses</option>
+                <option value="Draft">Draft</option>
+                <option value="Pending">Pending</option>
+                <option value="Approved">Approved</option>
+                <option value="Published">Published</option>
+                <option value="Correction Required">Correction Required</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </label>
+
+            <label>
+              From Date
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(event) => setFromDate(event.target.value)}
+              />
+            </label>
+
+            <label>
+              To Date
+              <input
+                type="date"
+                value={toDate}
+                onChange={(event) => setToDate(event.target.value)}
+              />
+            </label>
+
+            <button type="button" className="clear-filters-btn" onClick={clearFilters}>
+              Clear Filters
+            </button>
+          </div>
+        )}
+
+        <div className="recent-news-table-wrap">
+          <table className="recent-news-table">
+            <thead>
+              <tr>
+                <th>News ID</th>
+                <th>Thumbnail</th>
+                <th>News Slug</th>
+                <th>Category</th>
+                <th>Location</th>
+                <th>Submitted Date</th>
+                <th>Last Updated</th>
+                <th>Current Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
               {loadingNews ? (
-                <div className="no-news">
-                  <h3>Loading your news...</h3>
-                  <p>Fetching the latest data from the database.</p>
-                </div>
+                <tr>
+                  <td colSpan="9" className="table-message">
+                    Loading your news records...
+                  </td>
+                </tr>
               ) : newsError ? (
-                <div className="no-news">
-                  <h3>Unable to load news</h3>
-                  <p>{newsError}</p>
-                  <button
-                    type="button"
-                    className="view-news-btn"
-                    onClick={() => window.location.reload()}
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : filteredNews.length > 0 ? (
-                filteredNews.map((item, index) => (
-                  <div
-                    className="news-card"
-                    key={`${item.isDraft ? "draft" : "news"}-${item.id ?? index}`}
-                  >
-                    <div className="news-card-left">
-                      <div className="news-title-row">
-                        <h3>{item.title}</h3>
+                <tr>
+                  <td colSpan="9" className="table-message error-message">
+                    {newsError}
+                  </td>
+                </tr>
+              ) : recentNews.length === 0 ? (
+                <tr>
+                  <td colSpan="9" className="table-message">
+                    <div className="table-empty-state">
+                      <span>▤</span>
+                      <strong>No news found</strong>
+                      <p>
+                        {allNews.length === 0
+                          ? "You have not submitted any news or saved any drafts yet."
+                          : "Try changing your search or filters."}
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                recentNews.map((item, index) => {
+                  const menuId = `${item.isDraft ? "draft" : "news"}-${item.id ?? index}`;
 
-                        <span
-                          className={`status-badge ${String(item.status)
-                            .toLowerCase()
-                            .replace(/\s+/g, "-")}`}
-                        >
+                  return (
+                    <tr key={menuId}>
+                      <td className="news-id-cell">
+                        {item.displayId ?? "—"}
+                      </td>
+
+                      <td>
+                        <div className="news-thumbnail">
+                          <span>▧</span>
+                          {item.thumbnail && (
+                            <img
+                              src={item.thumbnail}
+                              alt={item.title}
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          )}
+                        </div>
+                      </td>
+
+                      <td>
+                        <div className="news-slug-cell" title={item.slug}>
+                          <strong>{item.slug}</strong>
+                          <span>{item.title}</span>
+                        </div>
+                      </td>
+
+                      <td>
+                        <span className="category-chip">
+                          {item.type}
+                        </span>
+                      </td>
+
+                      <td className="location-cell">{item.area}</td>
+                      <td>{formatDate(item.submittedDate)}</td>
+                      <td>{formatDate(item.updatedDate)}</td>
+
+                      <td>
+                        <span className={`status-badge ${getStatusClass(item.status)}`}>
+                          <i />
                           {item.status}
                         </span>
-                      </div>
+                      </td>
 
-                      <div className="news-details">
-                        <span>{item.type}</span>
-                        <span>•</span>
-                        <span>{item.area}</span>
-                        <span>•</span>
-                        <span>{formatDate(item.date)}</span>
-                      </div>
-                    </div>
+                     
+<td>
+ <div className="action-menu-wrapper">
+    <button
+      type="button"
+      className="three-dot-button"
+      onClick={(event) => {
+        if (openMenuId === menuId) {
+          setOpenMenuId(null);
+          return;
+        }
 
-                    <button
-                      type="button"
-                      className="view-news-btn"
-                      onClick={() => handleViewNews(item)}
-                    >
-                      View News
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <div className="no-news">
-                  <div className="no-news-icon">🔍</div>
-                  <h3>No news found</h3>
-                  <p>
-                    {allNews.length === 0
-                      ? "You have not submitted any news or saved any drafts yet."
-                      : "Try changing your search or filter options."}
-                  </p>
-                </div>
+       const rect = event.currentTarget.getBoundingClientRect();
+
+setActionMenuPosition({
+  top: rect.bottom + 6,
+  left: Math.max(8, rect.right - 150),
+});
+
+setOpenMenuId(menuId);
+      }}
+      aria-label="News actions"
+      aria-expanded={openMenuId === menuId}
+    >
+      ⋮
+    </button>
+  </div>
+
+  {openMenuId === menuId &&
+    createPortal(
+      <div
+        className="action-dropdown"
+        style={{
+          position: "fixed",
+          top: `${actionMenuPosition.top}px`,
+          left: `${actionMenuPosition.left}px`,
+          zIndex: 99999,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => handleViewNews(item)}
+        >
+          <span>👁</span>
+          View
+        </button>
+
+        {canEdit(item) && (
+          <button
+            type="button"
+            onClick={() => handleEditNews(item)}
+          >
+            <span>✏️</span>
+            Edit
+          </button>
+        )}
+      </div>,
+      document.body
+    )}
+</td>
+
+                    </tr>
+                  );
+                })
               )}
-            </div>
-          </div>
+            </tbody>
+          </table>
         </div>
 
-        {/* RIGHT COLUMN */}
-        <div className="dashboard-right">
-          <div className="quick-status-section">
-            <div className="quick-status-header">
-              <h2>Quick Status</h2>
-              <span>{loadingNews ? "Loading..." : "Live Overview"}</span>
-            </div>
+        {!loadingNews && !newsError && filteredNews.length > 8 && (
+          <div className="table-footer">
+            Showing 8 of {filteredNews.length} news records
+          </div>
+        )}
+      </section>
 
-            {statusCards.map((card) => (
-              <div className="status-card" key={card.name}>
-                <div className={`status-icon ${card.className}`}>
-                  {card.icon}
-                </div>
-
-                <div>
-                  <h3>{card.name}</h3>
-                  <p>
-                    {loadingNews
-                      ? "..."
-                      : `${statusCounts[card.name]} News`}
-                  </p>
-                </div>
-              </div>
-            ))}
-
-            {!loadingNews && statusCounts["Correction Required"] > 0 && (
-              <div className="status-card">
-                <div className="status-icon rejected">↻</div>
-                <div>
-                  <h3>Correction Required</h3>
-                  <p>{statusCounts["Correction Required"]} News</p>
-                </div>
-              </div>
-            )}
+      {/* RECENT NOTIFICATIONS */}
+      <section className="dashboard-panel reporter-notifications-panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Recent Notifications</h2>
+            <p>Latest updates about your news</p>
           </div>
 
-          {/* RECENT NOTIFICATIONS */}
-          <div className="notification-section">
-            <div className="notification-header">
-              <div>
-                <h2>Recent Notifications</h2>
-                <p>Latest updates</p>
-              </div>
+          <button
+            type="button"
+            className="view-all-notifications"
+            onClick={() => navigate("/reporter/notifications")}
+          >
+            View All
+          </button>
+        </div>
 
-              <button
-                type="button"
-                className="view-all-btn"
-                onClick={() => navigate("/reporter/notifications")}
+        {loadingNotifications ? (
+          <div className="notification-empty">Loading notifications...</div>
+        ) : notificationError ? (
+          <div className="notification-empty">{notificationError}</div>
+        ) : notifications.length === 0 ? (
+          <div className="notification-empty">No notifications yet.</div>
+        ) : (
+          <div className="reporter-notification-list">
+            {notifications.slice(0, 4).map((item, index) => (
+              <article
+                className={`reporter-notification-item ${
+                  !item.is_read && !item.read_at ? "unread" : ""
+                }`}
+                key={item.id || item.notification_id || index}
               >
-                View All
-              </button>
-            </div>
-
-            <div className="notification-list">
-              {loadingNotifications ? (
-                <div className="no-news">
-                  <p>Loading notifications...</p>
+                <span className="notification-check">✓</span>
+                <div>
+                  <h3>{getNotificationTitle(item)}</h3>
+                  <p>{getNotificationMessage(item)}</p>
+                  <span className="notification-time">
+                    {timeAgo(getNotificationDate(item))}
+                  </span>
                 </div>
-              ) : notificationError ? (
-                <div className="no-news">
-                  <p>{notificationError}</p>
-                </div>
-              ) : notifications.length > 0 ? (
-                notifications.slice(0, 4).map((item, index) => (
-                  <div
-                    className={`notification-card ${
-                      !item.is_read && !item.read_at ? "unread" : ""
-                    }`}
-                    key={item.id || item.notification_id || index}
-                  >
-                    <div className="notification-icon">✓</div>
-
-                    <div className="notification-content">
-                      <h3>{getNotificationTitle(item)}</h3>
-                      <p>{getNotificationMessage(item)}</p>
-                      <span>{timeAgo(getNotificationDate(item))}</span>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="no-news">
-                  <div className="no-news-icon">🔔</div>
-                  <h3>No notifications yet</h3>
-                  <p>New updates will appear here when available.</p>
-                </div>
-              )}
-            </div>
+              </article>
+            ))}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   );
 }

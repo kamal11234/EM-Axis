@@ -3,341 +3,279 @@ import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import "./settings.css";
 
-function Settings() {
-  const [accountActive, setAccountActive] = useState(() => {
-    return localStorage.getItem("reporterAccountStatus") !== "Inactive";
-  });
+const DEFAULT_SETTINGS = {
+  language: "English",
+  timezone: "Asia/Kolkata",
+  theme: "Light",
+  emailNotifications: true,
+  newsUpdates: true,
+  statusUpdates: true,
+  announcements: false,
+};
 
-  const [language, setLanguage] = useState(() => {
-    return localStorage.getItem("reporterLanguage") || "English";
-  });
-
-  const [darkMode, setDarkMode] = useState(() => {
-    return document.documentElement.classList.contains("dark-theme");
-  });
-
-  const [notifications, setNotifications] = useState(() => {
-    return localStorage.getItem("reporterNotifications") !== "false";
-  });
-
-  const [showHelp, setShowHelp] = useState(false);
+function Setting() {
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark-theme", darkMode);
-  }, [darkMode]);
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("reporterSettings")
+      );
 
-  // UPDATE ACCOUNT STATUS
-  const updateAccountStatus = (active) => {
+      if (saved) {
+        setSettings({ ...DEFAULT_SETTINGS, ...saved });
+      }
+    } catch {
+      setSettings(DEFAULT_SETTINGS);
+    }
+  }, []);
+
+  const updateSetting = (key, value) => {
+    setSettings((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  const saveSettings = () => {
     try {
       localStorage.setItem(
-        "reporterAccountStatus",
-        active ? "Active" : "Inactive"
+        "reporterSettings",
+        JSON.stringify(settings)
       );
-
-      setAccountActive(active);
-      toast.success(
-        `Account status updated to ${active ? "Active" : "Inactive"}.`
-      );
+      toast.success("Settings saved successfully!");
     } catch (error) {
-      console.error("Account status update error:", error);
-      toast.error("Unable to save account status.");
+      console.error("Unable to save settings:", error);
+      toast.error("Unable to save settings.");
     }
   };
 
-  // UPDATE LANGUAGE
-  const updateLanguage = (value) => {
-    try {
-      localStorage.setItem("reporterLanguage", value);
-      setLanguage(value);
-      toast.success(`Language preference saved: ${value}.`);
-    } catch (error) {
-      console.error("Language update error:", error);
-      toast.error("Unable to save language preference.");
-    }
+  const resetSettings = () => {
+    setSettings(DEFAULT_SETTINGS);
+    localStorage.setItem(
+      "reporterSettings",
+      JSON.stringify(DEFAULT_SETTINGS)
+    );
+    toast.success("Settings restored to default!");
   };
 
-  // UPDATE THEME
-  const handleTheme = (dark) => {
-    setDarkMode(dark);
-    toast.info(`${dark ? "Dark" : "Light"} appearance selected.`);
-  };
+  const Toggle = ({ checked, onChange }) => (
+    <button
+      type="button"
+      className={`setting-toggle ${checked ? "active" : ""}`}
+      onClick={() => onChange(!checked)}
+      aria-pressed={checked}
+    >
+      <span />
+    </button>
+  );
 
-  // UPDATE NOTIFICATION PREFERENCE
-  const updateNotifications = (enabled) => {
-    try {
-      localStorage.setItem("reporterNotifications", String(enabled));
-      setNotifications(enabled);
+  const SettingRow = ({
+    icon,
+    title,
+    description,
+    checked,
+    onChange,
+  }) => (
+    <div className="setting-row">
+      <div className="setting-row-left">
+        <div className="setting-row-icon">{icon}</div>
+        <div>
+          <h4>{title}</h4>
+          <p>{description}</p>
+        </div>
+      </div>
 
-      toast.success(
-        `Notifications turned ${enabled ? "ON" : "OFF"}.`
-      );
-    } catch (error) {
-      console.error("Notification preference update error:", error);
-      toast.error("Unable to save notification preference.");
-    }
-  };
-
-  // HELP & GUIDELINES
-  const handleHelp = () => {
-    setShowHelp((current) => !current);
-  };
+      <Toggle checked={checked} onChange={onChange} />
+    </div>
+  );
 
   return (
-    <div className={`settings-page ${darkMode ? "settings-dark" : ""}`}>
-      <main className="settings-main">
-        <section className="settings-page-heading">
-          <div className="settings-heading-left">
-            <div className="settings-heading-icon">⚙</div>
+    <div className="reporter-settings">
+
+      {/* PAGE HEADER */}
+      <div className="settings-header">
+        <div>
+           <h1>Settings</h1>
+
+          <p>
+            Manage your account preferences and application settings.
+          </p>
+        </div>
+
+        <div className="settings-header-icon">
+          ⚙
+        </div>
+      </div>
+
+      {/* SETTINGS CARDS */}
+      <div className="settings-grid">
+
+        {/* GENERAL SETTINGS */}
+        <section className="settings-card">
+          <div className="settings-card-heading">
+            <div className="settings-heading-icon blue">
+              <span>⚙</span>
+            </div>
 
             <div>
-              <h1>Settings</h1>
-              <p>Customize your account and workspace preferences.</p>
+              <h2>General Preferences</h2>
+              <p>Customize your application experience.</p>
             </div>
           </div>
 
-          <div className="settings-heading-tag">
-            <span className="settings-live-dot" />
-            Preferences
+          <div className="settings-field">
+            <label>Language</label>
+            <select
+              value={settings.language}
+              onChange={(e) =>
+                updateSetting("language", e.target.value)
+              }
+            >
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Marathi">Marathi</option>
+            </select>
+          </div>
+
+          <div className="settings-field">
+            <label>Time Zone</label>
+            <select
+              value={settings.timezone}
+              onChange={(e) =>
+                updateSetting("timezone", e.target.value)
+              }
+            >
+              <option value="Asia/Kolkata">
+                India Standard Time (IST)
+              </option>
+              <option value="UTC">UTC</option>
+              <option value="Asia/Dubai">Dubai Time</option>
+            </select>
+          </div>
+
+          <div className="settings-field">
+            <label>Appearance</label>
+            <select
+              value={settings.theme}
+              onChange={(e) =>
+                updateSetting("theme", e.target.value)
+              }
+            >
+              <option value="Light">Light Mode</option>
+              <option value="Dark">Dark Mode</option>
+            </select>
           </div>
         </section>
 
-        <section className="settings-overview">
-          <div className="settings-overview-icon">🛡️</div>
+        {/* NOTIFICATION SETTINGS */}
+        <section className="settings-card">
+          <div className="settings-card-heading">
+            <div className="settings-heading-icon orange">
+              <span>🔔</span>
+            </div>
 
-          <div>
-            <h2>Your workspace, your preferences</h2>
+            <div>
+              <h2>Notifications</h2>
+              <p>Control the notifications you receive.</p>
+            </div>
+          </div>
+
+          <SettingRow
+            icon="✉"
+            title="Email Notifications"
+            description="Receive important updates through email."
+            checked={settings.emailNotifications}
+            onChange={(v) =>
+              updateSetting("emailNotifications", v)
+            }
+          />
+
+          <SettingRow
+            icon="▤"
+            title="News Updates"
+            description="Get updates about your submitted news."
+            checked={settings.newsUpdates}
+            onChange={(v) =>
+              updateSetting("newsUpdates", v)
+            }
+          />
+
+          <SettingRow
+            icon="✓"
+            title="Status Updates"
+            description="Know when your news status changes."
+            checked={settings.statusUpdates}
+            onChange={(v) =>
+              updateSetting("statusUpdates", v)
+            }
+          />
+
+          <SettingRow
+            icon="♢"
+            title="Announcements"
+            description="Receive important platform announcements."
+            checked={settings.announcements}
+            onChange={(v) =>
+              updateSetting("announcements", v)
+            }
+          />
+        </section>
+
+        {/* ACCOUNT INFORMATION */}
+        <section className="settings-card account-card">
+          <div className="settings-card-heading">
+            <div className="settings-heading-icon purple">
+              <span>♙</span>
+            </div>
+
+            <div>
+              <h2>Account Information</h2>
+              <p>Manage your reporter account.</p>
+            </div>
+          </div>
+
+          <div className="account-info-box">
+            <div className="account-info-symbol">✓</div>
+
+            <div>
+              <h4>Reporter Account</h4>
+              <p>Your account is managed by EM-AXIS.</p>
+            </div>
+          </div>
+
+          <div className="account-note">
+            <span>ⓘ</span>
             <p>
-              Manage your account status, display appearance and notification
-              preferences from one place.
+              For account details and access-related changes,
+              contact your administrator.
             </p>
           </div>
         </section>
 
-        <section className="settings-section">
-          <div className="settings-section-heading">
-            <h2>General Preferences</h2>
-            <p>Manage the way you use EM-AXIS.</p>
-          </div>
+      </div>
 
-          <div className="settings-container">
-            {/* ACCOUNT STATUS */}
-            <div className="setting-row">
-              <div className="setting-left">
-                <div className="setting-icon account-icon">👤</div>
+      {/* FOOTER ACTIONS */}
+      <div className="settings-footer">
+        <button
+          type="button"
+          className="reset-settings-btn"
+          onClick={resetSettings}
+        >
+          Reset to Default
+        </button>
 
-                <div className="setting-info">
-                  <h3>Account Status</h3>
-                  <p>
-                    Choose whether your account is marked active or inactive.
-                  </p>
-                </div>
-              </div>
+        <button
+          type="button"
+          className="save-settings-btn"
+          onClick={saveSettings}
+        >
+          <span>✓</span> Save Changes
+        </button>
+      </div>
 
-              <div className="setting-control">
-                <div className="settings-segment-control">
-                  <button
-                    type="button"
-                    aria-pressed={accountActive}
-                    className={accountActive ? "active-btn" : ""}
-                    onClick={() => updateAccountStatus(true)}
-                  >
-                    <span>●</span> Active
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={!accountActive}
-                    className={!accountActive ? "inactive-btn" : ""}
-                    onClick={() => updateAccountStatus(false)}
-                  >
-                    Inactive
-                  </button>
-                </div>
-
-                <span className="setting-current-value">
-                  Currently {accountActive ? "Active" : "Inactive"}
-                </span>
-              </div>
-            </div>
-
-            {/* LANGUAGE */}
-            <div className="setting-row">
-              <div className="setting-left">
-                <div className="setting-icon language-icon">🌐</div>
-
-                <div className="setting-info">
-                  <h3>Language</h3>
-                  <p>Select your preferred language.</p>
-                </div>
-              </div>
-
-              <div className="setting-control">
-                <label className="settings-select-wrap">
-                  <span className="settings-sr-only">
-                    Preferred language
-                  </span>
-
-                  <select
-                    className="language-select"
-                    value={language}
-                    onChange={(event) => updateLanguage(event.target.value)}
-                  >
-                    <option value="English">English</option>
-                    <option value="Marathi">Marathi</option>
-                    <option value="Hindi">Hindi</option>
-                  </select>
-                </label>
-
-                <span className="setting-current-value">
-                  Display preference
-                </span>
-              </div>
-            </div>
-
-            {/* APPEARANCE */}
-            <div className="setting-row">
-              <div className="setting-left">
-                <div className="setting-icon appearance-icon">◐</div>
-
-                <div className="setting-info">
-                  <h3>Appearance</h3>
-                  <p>Choose the theme that feels comfortable to you.</p>
-                </div>
-              </div>
-
-              <div className="setting-control">
-                <div className="settings-segment-control theme-control">
-                  <button
-                    type="button"
-                    aria-pressed={!darkMode}
-                    className={!darkMode ? "light-active" : ""}
-                    onClick={() => handleTheme(false)}
-                  >
-                    ☀ Light
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={darkMode}
-                    className={darkMode ? "dark-active" : ""}
-                    onClick={() => handleTheme(true)}
-                  >
-                    ☾ Dark
-                  </button>
-                </div>
-
-                <span className="setting-current-value">
-                  {darkMode ? "Dark theme enabled" : "Light theme enabled"}
-                </span>
-              </div>
-            </div>
-
-            {/* NOTIFICATIONS */}
-            <div className="setting-row">
-              <div className="setting-left">
-                <div className="setting-icon notification-icon">🔔</div>
-
-                <div className="setting-info">
-                  <h3>Notifications</h3>
-                  <p>
-                    Choose whether to receive news and system notifications.
-                  </p>
-                </div>
-              </div>
-
-              <div className="setting-control">
-                <div className="settings-segment-control">
-                  <button
-                    type="button"
-                    aria-pressed={notifications}
-                    className={notifications ? "on-active" : ""}
-                    onClick={() => updateNotifications(true)}
-                  >
-                    ON
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={!notifications}
-                    className={!notifications ? "off-active" : ""}
-                    onClick={() => updateNotifications(false)}
-                  >
-                    OFF
-                  </button>
-                </div>
-
-                <span className="setting-current-value">
-                  Notifications {notifications ? "enabled" : "disabled"}
-                </span>
-              </div>
-            </div>
-
-            {/* HELP & GUIDELINES */}
-            <button
-              type="button"
-              className={`setting-row help-row ${
-                showHelp ? "help-expanded" : ""
-              }`}
-              onClick={handleHelp}
-              aria-expanded={showHelp}
-            >
-              <div className="setting-left">
-                <div className="setting-icon help-icon">?</div>
-
-                <div className="setting-info">
-                  <h3>Help &amp; Guidelines</h3>
-                  <p>
-                    Learn about news submission and workspace usage.
-                  </p>
-                </div>
-              </div>
-
-              <span className="help-arrow">
-                {showHelp ? "⌄" : "›"}
-              </span>
-            </button>
-
-            {showHelp && (
-              <div className="settings-help-content">
-                <h3>Reporter Guidelines</h3>
-
-                <ul>
-                  <li>
-                    Use a clear and accurate headline for every news story.
-                  </li>
-                  <li>
-                    Check the news details and location before submitting.
-                  </li>
-                  <li>
-                    Attach the required script, audio, video and related files.
-                  </li>
-                  <li>
-                    Track your submission status and respond to editor
-                    corrections.
-                  </li>
-                </ul>
-
-                <p>
-                  If you need assistance with your account, contact your
-                  channel editor or administrator.
-                </p>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <div className="settings-bottom-note">
-          <span className="settings-note-icon">ℹ</span>
-
-          <p>
-            These preferences are stored in this browser. Account status and
-            notification settings here do not change your server account or
-            notification delivery by themselves.
-          </p>
-        </div>
-      </main>
     </div>
   );
 }
 
-export default Settings;
+export default Setting;

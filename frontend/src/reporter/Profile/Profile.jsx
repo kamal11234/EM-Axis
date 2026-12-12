@@ -4,6 +4,40 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./profile.css";
 
+const API_BASE = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
+
+function getStoredUser() {
+  try {
+    return JSON.parse(sessionStorage.getItem("emAxisUser") || "null");
+  } catch {
+    return null;
+  }
+}
+
+function getLoggedInUser() {
+  const storedUser = getStoredUser();
+
+  return storedUser?.user || storedUser;
+}
+
+function getAuthToken() {
+  const storedUser = getStoredUser();
+
+  return (
+    storedUser?.token ||
+    storedUser?.accessToken ||
+    storedUser?.access_token ||
+    storedUser?.jwt ||
+    storedUser?.user?.token ||
+    sessionStorage.getItem("token") ||
+    sessionStorage.getItem("authToken") ||
+    sessionStorage.getItem("accessToken") ||
+    ""
+  );
+}
+
 function Profile() {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -36,33 +70,66 @@ function Profile() {
   const [tempAccountStatus, setTempAccountStatus] =
     useState(accountStatus);
 
-  // LOAD USER DETAILS
+  // LOAD PROFILE FROM DATABASE
   useEffect(() => {
+    let isMounted = true;
+
     const loadProfile = async () => {
       try {
-        const storedUser = JSON.parse(
-          sessionStorage.getItem("emAxisUser") || "null"
-        );
+        const currentUser = getLoggedInUser();
 
-        if (!storedUser?.id) {
-          toast.error("Please log in to view your profile.");
+        const userId =
+          currentUser?.id ||
+          currentUser?.userId ||
+          currentUser?.user_id;
+
+        const token = getAuthToken();
+
+        if (!userId) {
+          toast.error("Login details not found. Please log in again.");
+
           navigate("/");
           return;
         }
 
-        const response = await fetch(
-          `http://localhost:5000/api/users/${storedUser.id}`
-        );
+       const response = await fetch(
+  `${API_BASE}/api/users/${userId}`,
+  {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      ...(token
+        ? { Authorization: `Bearer ${token}` }
+        : {}),
+    },
+  }
+);
 
         const data = await response.json().catch(() => ({}));
 
-        if (!response.ok || !data.success || !data.user) {
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(
+            "Authentication required. Please log in again."
+          );
+        }
+
+        if (!response.ok || data.success === false) {
           throw new Error(
             data.message || "Unable to load profile details."
           );
         }
 
-        const user = data.user;
+        const user =
+          data.user ||
+          data.data?.user ||
+          data.data ||
+          data;
+
+        if (!user || !user.id) {
+          throw new Error("User profile data was not found.");
+        }
+
+        if (!isMounted) return;
 
         const savedName =
           localStorage.getItem("reporterName") ||
@@ -72,18 +139,48 @@ function Profile() {
         setUserDetails(user);
         setName(savedName);
         setTempName(savedName);
+
+        // Use database values as defaults.
+        if (user.gender) {
+          setGender(user.gender);
+          setTempGender(user.gender);
+        }
+
+        if (user.location || user.reporting_area) {
+          const savedLocation =
+            localStorage.getItem("reporterLocation") ||
+            user.location ||
+            user.reporting_area;
+
+          setLocation(savedLocation);
+          setTempLocation(savedLocation);
+        }
+
+        if (user.account_status) {
+          setAccountStatus(user.account_status);
+          setTempAccountStatus(user.account_status);
+        }
       } catch (error) {
         console.error("Profile loading error:", error);
-        toast.error(error.message || "Unable to load profile.");
+
+        if (isMounted) {
+          toast.error(error.message || "Unable to load profile.");
+        }
       } finally {
-        setProfileLoading(false);
+        if (isMounted) {
+          setProfileLoading(false);
+        }
       }
     };
 
     loadProfile();
+
+    return () => {
+      isMounted = false;
+    };
   }, [navigate]);
 
-  // AUTOMATIC ID
+  // AUTOMATIC REPORTER ID
   const reporterId = userDetails?.id
     ? `REP${String(userDetails.id).padStart(3, "0")}`
     : "—";
@@ -96,9 +193,10 @@ function Profile() {
   };
 
   const designation = roleLabels[userDetails?.role] || "—";
+
   const displayName = name || userDetails?.full_name || "—";
 
-  // DATE FORMAT: DD-MM-YYYY
+  // DATE FORMAT
   const formatJoiningDate = (date) => {
     if (!date) return "—";
 
@@ -115,6 +213,7 @@ function Profile() {
     setTempGender(gender);
     setTempLocation(location);
     setTempAccountStatus(accountStatus);
+
     setIsEditingProfile(true);
   };
 
@@ -124,10 +223,11 @@ function Profile() {
     setTempGender(gender);
     setTempLocation(location);
     setTempAccountStatus(accountStatus);
+
     setIsEditingProfile(false);
   };
 
-  // SAVE EDITABLE FIELDS
+  // SAVE PROFILE
   const handleSaveChanges = () => {
     const trimmedName = tempName.trim();
     const trimmedLocation = tempLocation.trim();
@@ -165,7 +265,7 @@ function Profile() {
       toast.success("Profile changes saved successfully.");
     } catch (error) {
       console.error("Profile save error:", error);
-      toast.error("Unable to save profile changes in this browser.");
+      toast.error("Unable to save profile changes.");
     }
   };
 
@@ -199,20 +299,19 @@ function Profile() {
         }
 
         localStorage.setItem("reporterProfileImage", imageData);
+
         setProfileImage(imageData);
         setShowPhotoMenu(false);
 
         toast.success("Profile photo updated successfully.");
       } catch (error) {
         console.error("Profile photo save error:", error);
-        toast.error(
-          "Unable to save this photo. Try a smaller image."
-        );
+        toast.error("Unable to save this photo. Try a smaller image.");
       }
     };
 
     reader.onerror = () => {
-      toast.error("Unable to read this image. Please try another one.");
+      toast.error("Unable to read this image.");
     };
 
     reader.readAsDataURL(file);
@@ -223,6 +322,7 @@ function Profile() {
   const handleRemovePhoto = () => {
     try {
       localStorage.removeItem("reporterProfileImage");
+
       setProfileImage("");
       setShowPhotoMenu(false);
 
@@ -236,6 +336,10 @@ function Profile() {
   // LOGOUT
   const handleLogout = () => {
     sessionStorage.removeItem("emAxisUser");
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("authToken");
+    sessionStorage.removeItem("accessToken");
+
     navigate("/");
   };
 
@@ -385,7 +489,7 @@ function Profile() {
             <span className="profile-card-heading-icon">▤</span>
           </div>
 
-          {/* NAME - EDITABLE */}
+          {/* NAME */}
           <div className="profile-detail-row">
             <div className="detail-icon">♙</div>
             <div className="detail-label">Reporter Name</div>
@@ -418,14 +522,16 @@ function Profile() {
             </div>
           </div>
 
-          {/* REPORTER ID - NON-EDITABLE */}
+          {/* REPORTER ID */}
           <div className="profile-detail-row">
             <div className="detail-icon">▣</div>
             <div className="detail-label">Reporter ID</div>
-            <div className="detail-value readonly-value">{reporterId}</div>
+            <div className="detail-value readonly-value">
+              {reporterId}
+            </div>
           </div>
 
-          {/* EMAIL - NON-EDITABLE */}
+          {/* EMAIL */}
           <div className="profile-detail-row">
             <div className="detail-icon">✉</div>
             <div className="detail-label">Email ID</div>
@@ -434,7 +540,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* MOBILE - NON-EDITABLE */}
+          {/* MOBILE */}
           <div className="profile-detail-row">
             <div className="detail-icon">☎</div>
             <div className="detail-label">Mobile Number</div>
@@ -443,7 +549,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* GENDER - EDITABLE */}
+          {/* GENDER */}
           <div className="profile-detail-row">
             <div className="detail-icon">⚥</div>
             <div className="detail-label">Gender</div>
@@ -464,7 +570,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* DESIGNATION - NON-EDITABLE */}
+          {/* DESIGNATION */}
           <div className="profile-detail-row">
             <div className="detail-icon">▣</div>
             <div className="detail-label">Designation</div>
@@ -473,7 +579,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* LOCATION - EDITABLE */}
+          {/* LOCATION */}
           <div className="profile-detail-row">
             <div className="detail-icon">⌖</div>
             <div className="detail-label">Location</div>
@@ -494,7 +600,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* JOINING DATE - NON-EDITABLE */}
+          {/* JOINING DATE */}
           <div className="profile-detail-row">
             <div className="detail-icon">▦</div>
             <div className="detail-label">Joining Date</div>
@@ -503,7 +609,7 @@ function Profile() {
             </div>
           </div>
 
-          {/* ACCOUNT STATUS - EDITABLE */}
+          {/* ACCOUNT STATUS */}
           <div className="profile-detail-row">
             <div className="detail-icon">◉</div>
             <div className="detail-label">Account Status</div>

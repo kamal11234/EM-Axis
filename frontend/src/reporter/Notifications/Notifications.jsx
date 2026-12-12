@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import "./Notifications.css";
 
@@ -7,20 +7,21 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
-function getReporterId() {
+function getReporter() {
   try {
-    const user = JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
-    return user.id || user.userId || user.user_id || user.user?.id || null;
+    const stored = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "null"
+    );
+    return stored?.user || stored;
   } catch {
     return null;
   }
 }
 
-function formatDate(dateValue) {
-  if (!dateValue) return "Date unavailable";
+function formatDate(value) {
+  if (!value) return "Date unavailable";
 
-  const date = new Date(dateValue);
-
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
 
   return date.toLocaleString("en-IN", {
@@ -33,35 +34,55 @@ function formatDate(dateValue) {
 }
 
 function normalizeNotification(item) {
+  const rawType = String(item.type || "info").toLowerCase();
+
+  const allowedTypes = [
+    "success",
+    "warning",
+    "danger",
+    "info",
+    "system",
+  ];
+
+  const type = allowedTypes.includes(rawType) ? rawType : "info";
+
   return {
     ...item,
     id: item.id ?? item.notification_id,
-    title: item.title || item.notification_title || "Notification",
+    title:
+      item.title ||
+      item.notification_title ||
+      "Notification",
     message:
       item.message ||
       item.description ||
       item.notification_message ||
       item.details ||
-      "",
-    newsId: item.news_id ?? item.newsId ?? null,
-    read:
-      item.read === true ||
-      item.is_read === true ||
-      Boolean(item.read_at),
-    time: formatDate(item.created_at || item.time || item.timestamp),
-    type: String(item.type || "info").toLowerCase(),
-    category: item.category || "System",
+      "No additional information available.",
     details:
       item.details ||
       item.message ||
       item.description ||
       item.notification_message ||
-      "",
+      "No additional information available.",
+    newsId: item.news_id ?? item.newsId ?? null,
+    read:
+      item.read === true ||
+      item.is_read === true ||
+      Boolean(item.read_at),
+    time: formatDate(
+      item.created_at || item.time || item.timestamp
+    ),
+    createdAt: item.created_at || item.time || item.timestamp,
+    type,
+    category: item.category || "System",
   };
 }
 
 function Notifications() {
-  const [reporterId] = useState(() => getReporterId());
+  const reporter = useMemo(() => getReporter(), []);
+  const reporterId =
+    reporter?.id ?? reporter?.user_id ?? reporter?.userId;
 
   const [notifications, setNotifications] = useState([]);
   const [activeFilter, setActiveFilter] = useState("All");
@@ -71,12 +92,19 @@ function Notifications() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // FETCH NOTIFICATIONS FROM BACKEND
-  const fetchNotifications = async () => {
-    if (!reporterId) {
-      toast.error("Reporter login details not found. Please log in again.");
+  const token = sessionStorage.getItem("token");
+
+  const requestHeaders = {
+    Accept: "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  // FETCH NOTIFICATIONS
+  const fetchNotifications = useCallback(async () => {
+    if (!reporterId || reporter?.role !== "reporter") {
       setNotifications([]);
       setLoading(false);
+      toast.error("Please log in with your Reporter account.");
       return;
     }
 
@@ -84,73 +112,92 @@ function Notifications() {
       setLoading(true);
 
       const response = await fetch(
-        `${API_URL}/api/notifications/reporter/${reporterId}`
+        `${API_URL}/api/notifications/reporter/${encodeURIComponent(
+          reporterId
+        )}`,
+        {
+          method: "GET",
+          headers: requestHeaders,
+        }
       );
 
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Failed to load notifications.");
+        throw new Error(
+          data.message || "Failed to load notifications."
+        );
       }
 
-      setNotifications(
-        Array.isArray(data.notifications)
-          ? data.notifications.map(normalizeNotification)
-          : []
-      );
+      const records = Array.isArray(data.notifications)
+        ? data.notifications
+        : Array.isArray(data.data?.notifications)
+          ? data.data.notifications
+          : [];
+
+      setNotifications(records.map(normalizeNotification));
     } catch (error) {
+      console.error("NOTIFICATION FETCH ERROR:", error);
       toast.error(error.message || "Unable to load notifications.");
       setNotifications([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [reporterId, reporter?.role]);
 
   useEffect(() => {
     fetchNotifications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchNotifications]);
 
+  // COUNTS
   const totalCount = notifications.length;
 
   const unreadCount = notifications.filter(
-    (notification) => !notification.read
+    (item) => !item.read
   ).length;
 
   const readCount = notifications.filter(
-    (notification) => notification.read
+    (item) => item.read
   ).length;
 
+  // SEARCH AND FILTER
   const filteredNotifications = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return notifications.filter((notification) => {
+    return notifications.filter((item) => {
       const matchesSearch = [
-        notification.title || "",
-        notification.message || "",
-        notification.category || "",
-        String(notification.newsId || ""),
-      ].some((value) => value.toLowerCase().includes(query));
+        item.title,
+        item.message,
+        item.category,
+        String(item.newsId || ""),
+      ].some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
 
       const matchesFilter =
         activeFilter === "All" ||
-        (activeFilter === "Unread" && !notification.read) ||
-        (activeFilter === "Read" && notification.read);
+        (activeFilter === "Unread" && !item.read) ||
+        (activeFilter === "Read" && item.read);
 
       return matchesSearch && matchesFilter;
     });
-  }, [notifications, activeFilter, search]);
+  }, [notifications, search, activeFilter]);
 
-  // MARK ONE NOTIFICATION AS READ
+  // MARK ONE AS READ
   const markAsRead = async (notification) => {
     if (notification.read) return true;
 
     try {
       const response = await fetch(
-        `${API_URL}/api/notifications/${notification.id}/read`,
+        `${API_URL}/api/notifications/${encodeURIComponent(
+          notification.id
+        )}/read`,
         {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            ...requestHeaders,
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ reporterId }),
         }
       );
@@ -176,11 +223,15 @@ function Notifications() {
     }
   };
 
+  // VIEW DETAILS
   const openDetails = async (notification) => {
     const success = await markAsRead(notification);
 
     if (success) {
-      setSelectedNotification({ ...notification, read: true });
+      setSelectedNotification({
+        ...notification,
+        read: true,
+      });
     }
   };
 
@@ -196,14 +247,21 @@ function Notifications() {
       setActionLoading(true);
 
       const response = await fetch(
-        `${API_URL}/api/notifications/reporter/${reporterId}/read-all`,
-        { method: "PATCH" }
+        `${API_URL}/api/notifications/reporter/${encodeURIComponent(
+          reporterId
+        )}/read-all`,
+        {
+          method: "PATCH",
+          headers: requestHeaders,
+        }
       );
 
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Failed to update notifications.");
+        throw new Error(
+          data.message || "Failed to update notifications."
+        );
       }
 
       setNotifications((previous) =>
@@ -216,43 +274,53 @@ function Notifications() {
 
       toast.success("All notifications marked as read.");
     } catch (error) {
-      toast.error(error.message || "Failed to mark notifications as read.");
+      toast.error(error.message || "Failed to mark all as read.");
     } finally {
       setActionLoading(false);
     }
   };
 
+  // DELETE CONFIRMATION
   const askDeleteConfirmation = (notification) => {
     setPendingDelete(notification);
+  };
+
+  const cancelDelete = () => {
+    if (!actionLoading) setPendingDelete(null);
   };
 
   // DELETE ONE NOTIFICATION
   const confirmDelete = async () => {
     if (!pendingDelete || actionLoading) return;
 
-    const notificationToDelete = pendingDelete;
+    const itemToDelete = pendingDelete;
 
     try {
       setActionLoading(true);
 
       const response = await fetch(
-        `${API_URL}/api/notifications/${notificationToDelete.id}?reporterId=${encodeURIComponent(
-          reporterId
-        )}`,
-        { method: "DELETE" }
+        `${API_URL}/api/notifications/${encodeURIComponent(
+          itemToDelete.id
+        )}?reporterId=${encodeURIComponent(reporterId)}`,
+        {
+          method: "DELETE",
+          headers: requestHeaders,
+        }
       );
 
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Failed to delete notification.");
+        throw new Error(
+          data.message || "Failed to delete notification."
+        );
       }
 
       setNotifications((previous) =>
-        previous.filter((item) => item.id !== notificationToDelete.id)
+        previous.filter((item) => item.id !== itemToDelete.id)
       );
 
-      if (selectedNotification?.id === notificationToDelete.id) {
+      if (selectedNotification?.id === itemToDelete.id) {
         setSelectedNotification(null);
       }
 
@@ -265,12 +333,7 @@ function Notifications() {
     }
   };
 
-  const cancelDelete = () => {
-    if (actionLoading) return;
-    setPendingDelete(null);
-  };
-
-  // DELETE ALL READ NOTIFICATIONS
+  // CLEAR ALL READ NOTIFICATIONS
   const clearReadNotifications = async () => {
     if (!reporterId || readCount === 0 || actionLoading) return;
 
@@ -278,14 +341,21 @@ function Notifications() {
       setActionLoading(true);
 
       const response = await fetch(
-        `${API_URL}/api/notifications/reporter/${reporterId}/read`,
-        { method: "DELETE" }
+        `${API_URL}/api/notifications/reporter/${encodeURIComponent(
+          reporterId
+        )}/read`,
+        {
+          method: "DELETE",
+          headers: requestHeaders,
+        }
       );
 
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || data.success === false) {
-        throw new Error(data.message || "Failed to clear read notifications.");
+        throw new Error(
+          data.message || "Failed to clear read notifications."
+        );
       }
 
       setNotifications((previous) =>
@@ -301,21 +371,30 @@ function Notifications() {
     }
   };
 
-  const handleFilterChange = (filter) => {
-    setActiveFilter(filter);
+  const getTypeIcon = (type) => {
+    const icons = {
+      success: "✓",
+      warning: "◷",
+      danger: "!",
+      info: "i",
+      system: "⚙",
+    };
+
+    return icons[type] || "i";
   };
 
   return (
     <div className="notifications-page">
+      {/* PAGE HEADER */}
       <header className="notifications-page-header">
         <div className="notifications-heading-left">
-          <div className="notifications-heading-icon" aria-hidden="true">
-            ♧
-          </div>
+          <div className="notifications-heading-icon">🔔</div>
 
           <div>
             <h1>Notifications</h1>
-            <p>Stay updated with your news submissions and activity.</p>
+            <p>
+              Stay updated with your news submissions and activity.
+            </p>
           </div>
         </div>
 
@@ -325,42 +404,42 @@ function Notifications() {
           onClick={markAllAsRead}
           disabled={unreadCount === 0 || actionLoading}
         >
-          ✓ Mark All as Read
+          <span>✓</span>
+          Mark All as Read
         </button>
       </header>
 
-      <div className="notifications-summary">
-        <div className="notifications-summary-card total-card">
-          <div className="summary-icon total-icon" aria-hidden="true">
-            ♧
-          </div>
-          <div>
-            <p>Total Notifications</p>
+      {/* SUMMARY CARDS */}
+      <section className="notifications-summary">
+        <article className="notifications-summary-card total-card">
+          <div className="summary-icon total-icon">🔔</div>
+          <div className="summary-details">
+            <span>Total Notifications</span>
             <h2>{totalCount}</h2>
+            <p>All received updates</p>
           </div>
-        </div>
+        </article>
 
-        <div className="notifications-summary-card unread-card">
-          <div className="summary-icon unread-icon" aria-hidden="true">
-            ●
-          </div>
-          <div>
-            <p>Unread Notifications</p>
+        <article className="notifications-summary-card unread-card">
+          <div className="summary-icon unread-icon">●</div>
+          <div className="summary-details">
+            <span>Unread Notifications</span>
             <h2>{unreadCount}</h2>
+            <p>Need your attention</p>
           </div>
-        </div>
+        </article>
 
-        <div className="notifications-summary-card read-card">
-          <div className="summary-icon read-icon" aria-hidden="true">
-            ✓
-          </div>
-          <div>
-            <p>Read Notifications</p>
+        <article className="notifications-summary-card read-card">
+          <div className="summary-icon read-icon">✓</div>
+          <div className="summary-details">
+            <span>Read Notifications</span>
             <h2>{readCount}</h2>
+            <p>Already viewed updates</p>
           </div>
-        </div>
-      </div>
+        </article>
+      </section>
 
+      {/* NOTIFICATIONS PANEL */}
       <section className="notifications-panel">
         <div className="notifications-panel-header">
           <div>
@@ -380,18 +459,18 @@ function Notifications() {
             onClick={clearReadNotifications}
             disabled={readCount === 0 || actionLoading}
           >
-            ▤ Clear Read
+            <span>▤</span>
+            Clear Read
           </button>
         </div>
 
+        {/* TOOLBAR */}
         <div className="notifications-toolbar">
           <div className="notifications-search">
-            <span className="notifications-search-icon" aria-hidden="true">
-              ⌕
-            </span>
+            <span className="notifications-search-icon">⌕</span>
 
             <input
-              type="text"
+              type="search"
               placeholder="Search notifications..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -418,9 +497,10 @@ function Notifications() {
                 className={`notifications-filter-btn ${
                   activeFilter === filter ? "active" : ""
                 }`}
-                onClick={() => handleFilterChange(filter)}
+                onClick={() => setActiveFilter(filter)}
               >
                 {filter}
+
                 {filter === "Unread" && unreadCount > 0 && (
                   <span className="notifications-filter-count">
                     {unreadCount}
@@ -431,9 +511,11 @@ function Notifications() {
           </div>
         </div>
 
+        {/* NOTIFICATION LIST */}
         <div className="notifications-list">
           {loading ? (
             <div className="notifications-empty">
+              <div className="notifications-loading-icon">◷</div>
               <h3>Loading notifications...</h3>
               <p>Please wait while we fetch your notifications.</p>
             </div>
@@ -442,41 +524,44 @@ function Notifications() {
               <article
                 key={notification.id}
                 className={`notification-row ${
-                  !notification.read
-                    ? "notification-unread"
-                    : "notification-read"
+                  notification.read
+                    ? "notification-read"
+                    : "notification-unread"
                 }`}
               >
                 <div className="notification-indicator">
                   {!notification.read && (
                     <span
                       className="notification-blue-dot"
-                      aria-label="Unread notification"
-                      title="Unread"
+                      title="Unread notification"
                     />
                   )}
                 </div>
 
                 <div
                   className={`notification-type-icon ${notification.type}`}
-                  aria-hidden="true"
                 >
-                  {notification.type === "success" && "✓"}
-                  {notification.type === "warning" && "◷"}
-                  {notification.type === "danger" && "✎"}
-                  {notification.type === "info" && "↑"}
-                  {notification.type === "system" && "i"}
+                  {getTypeIcon(notification.type)}
                 </div>
 
                 <div className="notification-content">
-                  <h3>{notification.title}</h3>
+                  <div className="notification-title-line">
+                    <h3>{notification.title}</h3>
+
+                    {!notification.read && (
+                      <span className="notification-new-label">
+                        NEW
+                      </span>
+                    )}
+                  </div>
+
                   <p className="notification-message">
                     {notification.message}
                   </p>
 
                   <div className="notification-meta">
                     <span className="notification-time">
-                      <span aria-hidden="true">◷</span>
+                      <span>◷</span>
                       {notification.time}
                     </span>
 
@@ -508,7 +593,10 @@ function Notifications() {
                   <button
                     type="button"
                     className="notification-delete-btn"
-                    onClick={() => askDeleteConfirmation(notification)}
+                    onClick={() =>
+                      askDeleteConfirmation(notification)
+                    }
+                    disabled={actionLoading}
                     aria-label={`Delete ${notification.title}`}
                     title="Delete notification"
                   >
@@ -519,15 +607,18 @@ function Notifications() {
             ))
           ) : (
             <div className="notifications-empty">
-              <div className="notifications-empty-icon" aria-hidden="true">
-                ♧
-              </div>
+              <div className="notifications-empty-icon">♧</div>
 
-              <h3>No notifications yet</h3>
+              <h3>
+                {search || activeFilter !== "All"
+                  ? "No matching notifications"
+                  : "No notifications yet"}
+              </h3>
+
               <p>
                 {search || activeFilter !== "All"
-                  ? "No notifications match your search or selected filter."
-                  : "Updates about your news submissions will appear here when notifications are created."}
+                  ? "Try changing your search or selected filter."
+                  : "Updates about your news submissions will appear here."}
               </p>
 
               {(search || activeFilter !== "All") && (
@@ -545,6 +636,7 @@ function Notifications() {
           )}
         </div>
 
+        {/* PANEL FOOTER */}
         <div className="notifications-panel-footer">
           <span>
             Showing {filteredNotifications.length} of {totalCount} notifications
@@ -557,6 +649,7 @@ function Notifications() {
         </div>
       </section>
 
+      {/* DETAILS MODAL */}
       {selectedNotification && (
         <div
           className="notification-modal-overlay"
@@ -574,6 +667,7 @@ function Notifications() {
                 <span className="notification-details-eyebrow">
                   EM-AXIS · NOTIFICATION DETAILS
                 </span>
+
                 <h2 id="notification-details-title">
                   {selectedNotification.title}
                 </h2>
@@ -597,7 +691,7 @@ function Notifications() {
               </span>
 
               <p className="notification-details-message">
-                {selectedNotification.details || selectedNotification.message}
+                {selectedNotification.details}
               </p>
 
               <div className="notification-details-info">
@@ -624,6 +718,7 @@ function Notifications() {
 
             <div className="notification-details-footer">
               <span>✓ Notification marked as read.</span>
+
               <button
                 type="button"
                 className="notifications-primary-btn"
@@ -636,6 +731,7 @@ function Notifications() {
         </div>
       )}
 
+      {/* DELETE CONFIRMATION MODAL */}
       {pendingDelete && (
         <div
           className="notification-modal-overlay notification-delete-overlay"
@@ -649,16 +745,16 @@ function Notifications() {
             aria-describedby="notification-confirm-message"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="notification-confirm-icon" aria-hidden="true">
-              !
-            </div>
+            <div className="notification-confirm-icon">!</div>
 
-            <h2 id="notification-confirm-title">Delete Notification?</h2>
+            <h2 id="notification-confirm-title">
+              Delete Notification?
+            </h2>
 
             <p id="notification-confirm-message">
               Are you sure you want to delete{" "}
-              <strong>"{pendingDelete.title}"</strong>? This action cannot be
-              undone.
+              <strong>"{pendingDelete.title}"</strong>? This action cannot
+              be undone.
             </p>
 
             <div className="notification-confirm-actions">

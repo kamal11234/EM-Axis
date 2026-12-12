@@ -1,44 +1,33 @@
 
-import { useNavigate, useLocation } from "react-router-dom";
 import Navbar from "../../components/Navbar/Navbar";
 import Sidebar from "../../components/Sidebar/Sidebar";
+import { useLocation, useNavigate } from "react-router-dom";
 import "./dashboardLayout.css";
 
 function DashboardLayout({ children }) {
-  const navigate = useNavigate();
   const location = useLocation();
+  const navigate = useNavigate();
 
-  const handleBack = () => {
-    if (window.history.length > 1 && location.key !== "default") {
-      navigate(-1);
-    } else {
-      navigate("/dashboard");
-    }
-  };
+  const isDashboard =
+    location.pathname === "/reporter/dashboard" ||
+    location.pathname === "/dashboard";
 
   return (
     <div className="dashboard-layout">
       <Navbar />
       <Sidebar />
 
-      <main
-        className="dashboard-main"
-        style={{
-          paddingTop: "76px",
-          boxSizing: "border-box",
-        }}
-      >
-        <div className="page-back-arrow-wrapper">
+      <main className="dashboard-main">
+        {!isDashboard && (
           <button
             type="button"
-            className="page-back-arrow"
-            onClick={handleBack}
+            className="reporter-back-button"
+            onClick={() => navigate(-1)}
             aria-label="Go back"
-            title="Go back"
           >
             ←
           </button>
-        </div>
+        )}
 
         {children}
       </main>

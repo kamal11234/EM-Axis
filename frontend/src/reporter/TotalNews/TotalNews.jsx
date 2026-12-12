@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -108,6 +109,33 @@ function normalizeStatus(value) {
   return statusMap[normalized] || "Pending";
 }
 
+function getThumbnail(item) {
+  const image =
+    item.thumbnail ||
+    item.thumbnail_url ||
+    item.thumbnailUrl ||
+    item.news_image ||
+    item.newsImage ||
+    item.image_url ||
+    item.imageUrl ||
+    item.image ||
+    item.cover_image ||
+    item.coverImage ||
+    "";
+
+  if (!image || typeof image !== "string") return "";
+
+  if (
+    image.startsWith("http://") ||
+    image.startsWith("https://") ||
+    image.startsWith("data:")
+  ) {
+    return image;
+  }
+
+  return `${API_BASE}/${image.replace(/^\/+/, "")}`;
+}
+
 function mapNewsRecord(item) {
   const createdAt =
     item.created_at || item.createdAt || null;
@@ -118,42 +146,54 @@ function mapNewsRecord(item) {
   return {
     id: String(item.id ?? item.news_id ?? item.newsId ?? ""),
     databaseId: item.id ?? item.news_id ?? item.newsId ?? "",
+
     title:
       item.news_slug ||
       item.title ||
       item.news_title ||
       item.newsTitle ||
       "Untitled News",
+
+    thumbnail: getThumbnail(item),
+
     format: normalizeFormat(
       item.news_format ||
         item.newsFormat ||
         item.format
     ),
+
     date: createdAt
       ? new Date(createdAt).toISOString().slice(0, 10)
       : "",
+
     displayDate: formatDate(createdAt),
     time: formatTime(createdAt),
     eventDate,
+
     location: item.location || "—",
+
     status: normalizeStatus(
       item.status ??
         item.news_status ??
         item.newsStatus
     ),
+
     script:
       item.script ||
       item.news_script ||
       item.content ||
       item.description ||
       "",
+
     breakingNews: Boolean(
       item.breaking_news ?? item.breakingNews
     ),
+
     editorFeedback:
       item.editor_feedback ||
       item.editorFeedback ||
       "",
+
     raw: item,
   };
 }
@@ -161,6 +201,8 @@ function mapNewsRecord(item) {
 function TotalNews() {
   const location = useLocation();
   const navigate = useNavigate();
+
+  const menuRef = useRef(null);
 
   const [news, setNews] = useState([]);
   const [search, setSearch] = useState("");
@@ -170,6 +212,13 @@ function TotalNews() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const [openActionId, setOpenActionId] = useState(null);
+
+  const [menuPosition, setMenuPosition] = useState({
+    top: 0,
+    left: 0,
+  });
 
   // FETCH REPORTER NEWS
   const fetchNews = useCallback(async () => {
@@ -280,7 +329,40 @@ function TotalNews() {
     fetchNews();
   }, [fetchNews, location.key, location.state?.refresh]);
 
-  // OPEN SELECTED NEWS IN MY NEWS PAGE
+  // CLOSE DROPDOWN ON OUTSIDE CLICK OR ESCAPE
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setOpenActionId(null);
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        setOpenActionId(null);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener(
+        "mousedown",
+        handleOutsideClick
+      );
+
+      document.removeEventListener(
+        "keydown",
+        handleEscape
+      );
+    };
+  }, []);
+
+  // VIEW NEWS
   const handleViewNews = (item) => {
     if (
       !item ||
@@ -295,10 +377,75 @@ function TotalNews() {
       state: {
         newsId: item.databaseId,
         isDraft: item.status === "Draft",
+        editMode: false,
         newsDetails: item.raw,
         previousPath: `${location.pathname}${location.search}`,
       },
     });
+  };
+
+  // EDIT NEWS
+  const handleEditNews = (item) => {
+    if (
+      !item ||
+      item.databaseId == null ||
+      item.databaseId === ""
+    ) {
+      toast.error("News ID not found. Unable to edit this news.");
+      return;
+    }
+
+    if (
+      item.status !== "Draft" &&
+      item.status !== "Correction Required"
+    ) {
+      toast.error("This news cannot be edited.");
+      return;
+    }
+
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: item.databaseId,
+        isDraft: item.status === "Draft",
+        editMode: true,
+        newsDetails: item.raw,
+        previousPath: `${location.pathname}${location.search}`,
+      },
+    });
+  };
+
+  // OPEN THREE DOT MENU OUTSIDE TABLE
+  const handleActionClick = (event, item) => {
+    if (openActionId === item.id) {
+      setOpenActionId(null);
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    const menuWidth = 150;
+    const menuHeight =
+      item.status === "Draft" ||
+      item.status === "Correction Required"
+        ? 100
+        : 52;
+
+    const left = Math.max(
+      8,
+      Math.min(
+        rect.right - menuWidth,
+        window.innerWidth - menuWidth - 8
+      )
+    );
+
+    let top = rect.bottom + 6;
+
+    if (top + menuHeight > window.innerHeight - 8) {
+      top = rect.top - menuHeight - 6;
+    }
+
+    setMenuPosition({ top, left });
+    setOpenActionId(item.id);
   };
 
   // FILTER NEWS
@@ -334,15 +481,19 @@ function TotalNews() {
   const counts = useMemo(
     () => ({
       total: news.length,
+
       published: news.filter(
         (item) => item.status === "Published"
       ).length,
+
       approved: news.filter(
         (item) => item.status === "Approved"
       ).length,
+
       pending: news.filter(
         (item) => item.status === "Pending"
       ).length,
+
       rejected: news.filter(
         (item) => item.status === "Rejected"
       ).length,
@@ -359,9 +510,21 @@ function TotalNews() {
     toast.info("Filters have been reset.");
   };
 
+  const selectedNews = news.find(
+    (item) => item.id === openActionId
+  );
+
+  const canEditSelected =
+    selectedNews &&
+    (
+      selectedNews.status === "Draft" ||
+      selectedNews.status === "Correction Required"
+    );
+
   return (
     <div className="total-news-page">
       <main className="total-news-main">
+
         {/* PAGE HEADER */}
         <section className="total-news-heading">
           <div className="total-heading-left">
@@ -383,70 +546,72 @@ function TotalNews() {
 
         {/* SUMMARY CARDS */}
         <section className="total-summary-grid">
-          <div className="total-summary-card summary-blue">
-            <div className="summary-card-top">
-              <span className="summary-icon">📰</span>
-              <span className="summary-caption">All Records</span>
-            </div>
-            <strong className="summary-number">
-              {counts.total}
-            </strong>
-            <span className="summary-description">
-              Total news stories
-            </span>
-          </div>
 
-          <div className="total-summary-card summary-green">
-            <div className="summary-card-top">
-              <span className="summary-icon">✓</span>
-              <span className="summary-caption">Published</span>
+          <div className="total-summary-card summary-blue">
+            <span className="summary-icon">📰</span>
+            <div className="summary-details">
+              <span className="summary-caption">All Records</span>
+              <strong className="summary-number">
+                {counts.total}
+              </strong>
+              <span className="summary-description">
+                Total news stories
+              </span>
             </div>
-            <strong className="summary-number">
-              {counts.published}
-            </strong>
-            <span className="summary-description">
-              Published stories
-            </span>
           </div>
 
           <div className="total-summary-card summary-purple">
-            <div className="summary-card-top">
-              <span className="summary-icon">✓</span>
-              <span className="summary-caption">Approved</span>
+            <span className="summary-icon">✓</span>
+            <div className="summary-details">
+              <span className="summary-caption">Published</span>
+              <strong className="summary-number">
+                {counts.published}
+              </strong>
+              <span className="summary-description">
+                Published stories
+              </span>
             </div>
-            <strong className="summary-number">
-              {counts.approved}
-            </strong>
-            <span className="summary-description">
-              Approved stories
-            </span>
           </div>
 
-          <div className="total-summary-card summary-orange">
-            <div className="summary-card-top">
-              <span className="summary-icon">◷</span>
-              <span className="summary-caption">Pending</span>
+          <div className="total-summary-card summary-green">
+            <span className="summary-icon">✓</span>
+            <div className="summary-details">
+              <span className="summary-caption">Approved</span>
+              <strong className="summary-number">
+                {counts.approved}
+              </strong>
+              <span className="summary-description">
+                Approved stories
+              </span>
             </div>
-            <strong className="summary-number">
-              {counts.pending}
-            </strong>
-            <span className="summary-description">
-              Awaiting review
-            </span>
+          </div>
+
+          <div className="total-summary-card summary-yellow">
+            <span className="summary-icon">◷</span>
+            <div className="summary-details">
+              <span className="summary-caption">Pending</span>
+              <strong className="summary-number">
+                {counts.pending}
+              </strong>
+              <span className="summary-description">
+                Awaiting review
+              </span>
+            </div>
           </div>
 
           <div className="total-summary-card summary-red">
-            <div className="summary-card-top">
-              <span className="summary-icon">!</span>
+            <span className="summary-icon">!</span>
+            <div className="summary-details">
               <span className="summary-caption">Rejected</span>
+              <strong className="summary-number">
+                {counts.rejected}
+              </strong>
+              <span className="summary-description">
+                Rejected stories
+              </span>
             </div>
-            <strong className="summary-number">
-              {counts.rejected}
-            </strong>
-            <span className="summary-description">
-              Rejected stories
-            </span>
           </div>
+
         </section>
 
         {/* FILTER PANEL */}
@@ -467,11 +632,13 @@ function TotalNews() {
           </div>
 
           <div className="total-filter-grid">
+
             <label className="total-filter-field total-search-field">
               <span>Search News</span>
 
               <div className="total-search-box">
                 <span className="total-search-icon">⌕</span>
+
                 <input
                   type="search"
                   value={search}
@@ -485,6 +652,7 @@ function TotalNews() {
 
             <label className="total-filter-field">
               <span>News Format</span>
+
               <select
                 value={format}
                 onChange={(event) =>
@@ -501,6 +669,7 @@ function TotalNews() {
 
             <label className="total-filter-field">
               <span>News Status</span>
+
               <select
                 value={status}
                 onChange={(event) =>
@@ -517,6 +686,7 @@ function TotalNews() {
 
             <label className="total-filter-field">
               <span>Created Date</span>
+
               <input
                 type="date"
                 value={selectedDate}
@@ -525,6 +695,7 @@ function TotalNews() {
                 }
               />
             </label>
+
           </div>
 
           <div className="total-filter-footer">
@@ -548,6 +719,7 @@ function TotalNews() {
         {error && (
           <section className="total-filter-panel" role="alert">
             <p>{error}</p>
+
             <button
               type="button"
               className="total-reset-button"
@@ -562,10 +734,12 @@ function TotalNews() {
         <section className="total-table-card">
           <div className="total-table-scroll">
             <table className="total-news-table">
+
               <thead>
                 <tr>
                   <th>NEWS ID</th>
-                  <th>NEWS HEADLINE</th>
+                  <th>THUMBNAIL</th>
+                  <th>NEWS SLUG</th>
                   <th>FORMAT</th>
                   <th>CREATED DATE</th>
                   <th>LOCATION</th>
@@ -579,10 +753,7 @@ function TotalNews() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td
-                      colSpan={7}
-                      className="total-empty-state"
-                    >
+                    <td colSpan={8} className="total-empty-state">
                       <strong>
                         Loading news from database...
                       </strong>
@@ -590,10 +761,7 @@ function TotalNews() {
                   </tr>
                 ) : filteredNews.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={7}
-                      className="total-empty-state"
-                    >
+                    <td colSpan={8} className="total-empty-state">
                       <div className="total-empty-icon">📰</div>
 
                       <strong>
@@ -623,31 +791,49 @@ function TotalNews() {
                 ) : (
                   filteredNews.map((item) => (
                     <tr key={item.id}>
+
+                      {/* NEWS ID */}
                       <td>
                         <span className="total-news-id">
-                          N{String(item.id).padStart(3, "0")}
+                          {String(item.id).padStart(3, )}
                         </span>
                       </td>
 
+                      {/* THUMBNAIL COLUMN */}
                       <td>
-                        <div className="total-headline-cell">
-                          <div className="total-news-thumbnail">
-                            {item.title.charAt(0).toUpperCase()}
-                          </div>
-
-                          <div className="total-headline-text">
-                            <strong>{item.title}</strong>
-                            <span>News Story</span>
-                          </div>
+                        <div className="total-news-thumbnail">
+                          {item.thumbnail ? (
+                            <img
+                              src={item.thumbnail}
+                              alt={item.title}
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                              }}
+                            />
+                          ) : (
+                            <span className="thumbnail-placeholder">
+                              📰
+                            </span>
+                          )}
                         </div>
                       </td>
 
+                      {/* NEWS HEADLINE */}
+                      <td>
+                        <div className="total-headline-text">
+                          <strong>{item.title}</strong>
+                          <span>News Story</span>
+                        </div>
+                      </td>
+
+                      {/* FORMAT */}
                       <td>
                         <span className="total-format-tag">
                           {item.format}
                         </span>
                       </td>
 
+                      {/* CREATED DATE */}
                       <td>
                         <div className="total-date-cell">
                           <strong>{item.displayDate}</strong>
@@ -655,12 +841,14 @@ function TotalNews() {
                         </div>
                       </td>
 
+                      {/* LOCATION */}
                       <td>
                         <span className="total-location">
                           <span>📍</span> {item.location}
                         </span>
                       </td>
 
+                      {/* STATUS */}
                       <td>
                         <span
                           className={`total-status-badge status-${item.status
@@ -672,19 +860,24 @@ function TotalNews() {
                         </span>
                       </td>
 
+                      {/* THREE DOT ACTION */}
                       <td>
-                        <div className="total-action-buttons">
+                        <div className="total-action-menu-wrapper">
                           <button
                             type="button"
-                            className="total-action-btn action-view"
-                            title="View news details"
-                            aria-label={`View ${item.title}`}
-                            onClick={() => handleViewNews(item)}
+                            className="total-three-dot-button"
+                            title="More actions"
+                            aria-label={`Actions for ${item.title}`}
+                            aria-expanded={openActionId === item.id}
+                            onClick={(event) =>
+                              handleActionClick(event, item)
+                            }
                           >
-                            👀
+                            ⋮
                           </button>
                         </div>
                       </td>
+
                     </tr>
                   ))
                 )}
@@ -699,6 +892,45 @@ function TotalNews() {
             </span>
           </div>
         </section>
+
+        {/* DROPDOWN OUTSIDE TABLE */}
+        {openActionId && selectedNews && (
+          <div
+            ref={menuRef}
+            className="total-action-dropdown"
+            style={{
+              position: "fixed",
+              top: `${menuPosition.top}px`,
+              left: `${menuPosition.left}px`,
+              zIndex: 99999,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setOpenActionId(null);
+                handleViewNews(selectedNews);
+              }}
+            >
+              <span>👁</span>
+              View
+            </button>
+
+            {canEditSelected && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenActionId(null);
+                  handleEditNews(selectedNews);
+                }}
+              >
+                <span>✏️</span>
+                Edit
+              </button>
+            )}
+          </div>
+        )}
+
       </main>
     </div>
   );

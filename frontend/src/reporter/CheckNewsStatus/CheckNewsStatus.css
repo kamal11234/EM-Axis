@@ -8,7 +8,7 @@
   padding: 24px 26px 30px;
   background: #f5f7fc;
   color: #172554;
-  font-family: "Segoe UI", Arial, sans-serif;  
+  font-family: "Segoe UI", Arial, sans-serif;
   box-sizing: border-box;
   overflow-x: hidden;
 }
@@ -29,12 +29,12 @@
   justify-content: space-between;
   gap: 22px;
   width: 100%;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .check-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 13px;
   flex: 1 1 auto;
   min-width: 0;
@@ -47,25 +47,25 @@
   flex: 0 0 48px;
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: 13px;
   background: #e8efff;
-  color: #2458bd;
+  color: #2875d7;
   font-size: 22px;
 }
 
 .check-heading h1 {
-  margin: 0 0 6px;
+  margin: 0 0 5px;
   color: #172554;
-  font-size: 30px;
+  font-size: 27px;
   font-weight: 800;
   line-height: 1.25;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.4px;
 }
 
 .check-heading p {
   margin: 0;
   color: #64748b;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -91,7 +91,7 @@
   width: 270px;
   min-width: 0;
   max-width: 270px;
-  height: 43px;
+  height: 42px;
 }
 
 .check-status-wrapper .search-wrapper .search-icon {
@@ -99,53 +99,37 @@
   top: 50%;
   left: 13px;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
   transform: translateY(-50%);
   color: #94a3b8;
-  font-size: 14px;
-  line-height: 1;
+  font-size: 16px;
   pointer-events: none;
 }
 
 .check-status-wrapper .search-wrapper input.search-box,
 .check-status-wrapper .search-wrapper .search-box {
   display: block;
-  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  height: 43px;
+  height: 42px;
   margin: 0;
   padding: 0 36px;
   border: 1px solid #dbe3ee;
-  border-radius: 10px;
+  border-radius: 9px;
   outline: none;
   background: #ffffff;
   color: #1e293b;
   font-family: Arial, Helvetica, sans-serif;
   font-size: 12px;
-  font-weight: 400;
-  line-height: normal;
-  letter-spacing: normal;
-  text-indent: 0;
   box-shadow: none;
   appearance: none;
-  -webkit-appearance: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .check-status-wrapper .search-wrapper .search-box::placeholder {
   color: #94a3b8;
-  opacity: 1;
-  font-family: Arial, Helvetica, sans-serif;
   font-size: 12px;
-  font-weight: 400;
-  letter-spacing: normal;
-  text-indent: 0;
+  opacity: 1;
 }
 
 .check-status-wrapper .search-wrapper .search-box:focus {
@@ -163,7 +147,6 @@
   justify-content: center;
   width: 23px;
   height: 23px;
-  margin: 0;
   padding: 0;
   transform: translateY(-50%);
   border: none;
@@ -184,7 +167,7 @@
   flex: 0 0 180px;
   width: 180px;
   min-width: 0;
-  height: 43px;
+  height: 42px;
 }
 
 .check-status-wrapper .filter-icon {
@@ -192,13 +175,9 @@
   top: 50%;
   left: 12px;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   transform: translateY(-50%);
   color: #64748b;
   font-size: 14px;
-  line-height: 1;
   pointer-events: none;
 }
 
@@ -206,18 +185,16 @@
   display: block;
   width: 100%;
   min-width: 0;
-  height: 43px;
+  height: 42px;
   margin: 0;
   padding: 0 30px 0 34px;
   border: 1px solid #dbe3ee;
-  border-radius: 10px;
+  border-radius: 9px;
   outline: none;
-  background-color: #ffffff;
+  background: #ffffff;
   color: #334155;
   font-family: Arial, Helvetica, sans-serif;
   font-size: 12px;
-  font-weight: 400;
-  line-height: normal;
   box-shadow: none;
   cursor: pointer;
 }
@@ -228,73 +205,78 @@
 }
 
 /* =====================================================
-   SUMMARY CARDS
+   SUMMARY CARDS - SAME AS REPORTER DASHBOARD
 ===================================================== */
 
 .status-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 15px;
   width: 100%;
-  margin: 0 0 23px;
+  margin: 0 0 20px;
 }
 
 .status-summary-card {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
+  position: relative;
+  display: flex;
   align-items: center;
-  column-gap: 13px;
-  height: 118px;
+  gap: 12px;
+  height: 88px;
   min-width: 0;
-  padding: 15px;
+  padding: 12px 14px;
   border: 1px solid #e2e8f0;
-  border-radius: 14px;
+  border-bottom: 3px solid #2875d7;
+  border-radius: 12px;
   background: #ffffff;
-  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.035);
   overflow: hidden;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .status-summary-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 7px 18px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 6px 15px rgba(15, 23, 42, 0.07);
 }
 
+/* Summary icon circle */
+
 .status-summary-card .summary-icon {
-  grid-column: 1;
-  grid-row: 1 / span 3;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 56px;
-  border-radius: 12px;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #2875d7;
   font-size: 25px;
-  flex-shrink: 0;
+  font-weight: 700;
 }
 
+/* Summary text */
+
 .status-summary-card .summary-details {
-  grid-column: 2;
-  grid-row: 1 / span 3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 3px;
+  gap: 1px;
+  flex: 1;
   min-width: 0;
 }
 
 .status-summary-card .summary-label {
   margin: 0;
-  font-size: 15px;
-  font-weight: 800;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
 .status-summary-card .summary-details h3 {
-  margin: 1px 0;
+  margin: 0;
   color: #172554;
   font-size: 25px;
   font-weight: 800;
@@ -302,66 +284,63 @@
 }
 
 .status-summary-card .summary-details p {
-  margin: 0;
-  color: #64748b;
-  font-size: 10px;
-  line-height: 1.4;
+  margin: 1px 0 0;
+  color: #8994a3;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.35;
 }
 
 .status-summary-card .summary-arrow {
   display: none !important;
 }
 
+/* Total - Blue */
+
 .status-summary-card.summary-total {
-  border-color: #dce7fb;
+  border-color: #e2e8f0;
+  border-bottom-color: #2875d7;
 }
 
 .status-summary-card.summary-total .summary-icon {
-  background: #e7efff;
-  color: #2563eb;
+  background: #eaf2ff;
+  color: #2875d7;
 }
 
-.status-summary-card.summary-total .summary-label {
-  color: #2563eb;
-}
+/* Published - Purple */
 
 .status-summary-card.summary-published {
-  border-color: #d8f1e3;
+  border-color: #e2e8f0;
+  border-bottom-color: #8954c7;
 }
 
 .status-summary-card.summary-published .summary-icon {
-  background: #e1f8eb;
-  color: #16a34a;
+  background: #f2eaff;
+  color: #8954c7;
 }
 
-.status-summary-card.summary-published .summary-label {
-  color: #15803d;
-}
+/* In Review - Yellow */
 
 .status-summary-card.summary-review {
-  border-color: #f8e6bf;
+  border-color: #e2e8f0;
+  border-bottom-color: #e8b83f;
 }
 
 .status-summary-card.summary-review .summary-icon {
-  background: #fff3d8;
-  color: #d97706;
+  background: #fff8dc;
+  color: #c99a20;
 }
 
-.status-summary-card.summary-review .summary-label {
-  color: #b45309;
-}
+/* Needs Changes - Orange */
 
 .status-summary-card.summary-changes {
-  border-color: #f8d9df;
+  border-color: #e2e8f0;
+  border-bottom-color: #e08c15;
 }
 
 .status-summary-card.summary-changes .summary-icon {
-  background: #ffe7ec;
-  color: #e11d48;
-}
-
-.status-summary-card.summary-changes .summary-label {
-  color: #be123c;
+  background: #fff3e2;
+  color: #e08c15;
 }
 
 /* =====================================================
@@ -374,7 +353,7 @@
   min-width: 0;
   margin: 0;
   border: 1px solid #e2e8f0;
-  border-radius: 15px;
+  border-radius: 14px;
   background: #ffffff;
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
   overflow: hidden;
@@ -408,7 +387,6 @@
   margin: 5px 0 0;
   color: #64748b;
   font-size: 12px;
-  font-weight: 400;
   line-height: 1.45;
 }
 
@@ -531,7 +509,6 @@
   padding: 15px 12px;
   border-bottom: 1px solid #edf1f6;
   color: #334155;
-
   font-size: 12px;
   font-weight: 500;
   line-height: 1.5;
@@ -616,6 +593,7 @@
 
 /* =====================================================
    STATUS BADGES
+   Classes match JSX: status-published, status-pending etc.
 ===================================================== */
 
 .pill.big {
@@ -641,52 +619,52 @@
   background: currentColor;
 }
 
-.status-0 {
-  border-color: #f6dfad;
-  background: #fff7e6;
-  color: #b7791f;
+/* Pending - Yellow */
+
+.status-pending {
+  border-color: #f1dfa7;
+  background: #fff8dc;
+  color: #9b7410;
 }
 
-.status-1 {
+/* Approved - Green */
+
+.status-approved {
   border-color: #bce8ca;
-  background: #e7f9ee;
-  color: #15803d;
+  background: #e8f7ef;
+  color: #23965d;
 }
 
-.status-2 {
-  border-color: #c7dcff;
-  background: #e8f1ff;
-  color: #1d4ed8;
+/* Published - Purple */
+
+.status-published {
+  border-color: #dfd0f5;
+  background: #f2eaff;
+  color: #8954c7;
 }
 
-.status-3 {
-  border-color: #fed7aa;
-  background: #fff0e5;
-  color: #c2410c;
+/* Rejected - Red */
+
+.status-rejected {
+  border-color: #f5c9cc;
+  background: #ffeded;
+  color: #dc424b;
 }
 
-.status-4 {
-  border-color: #fecdd3;
-  background: #ffe8ec;
-  color: #be123c;
+/* Correction Required - Orange */
+
+.status-correction-required {
+  border-color: #f3d4ae;
+  background: #fff3e2;
+  color: #c77716;
 }
 
-.status-5 {
-  border-color: #ddd0ff;
-  background: #f1eaff;
-  color: #6d28d9;
-}
+/* Draft - Grey */
 
-.status-6 {
-  border-color: #b2f5ea;
-  background: #e6fffb;
-  color: #0f766e;
-}
-
-.status-7 {
-  border-color: #dbe3ec;
-  background: #f1f5f9;
-  color: #475569;
+.status-draft {
+  border-color: #dbe1e8;
+  background: #edf0f4;
+  color: #788393;
 }
 
 /* =====================================================
@@ -706,27 +684,25 @@
   display: inline-block;
   max-width: 100%;
   padding: 7px 9px;
-  border: 1px solid #fed7aa;
+  border: 1px solid #f3d4ae;
   border-radius: 8px;
-  background: #fff7ed;
-  color: #c2410c;
+  background: #fff3e2;
+  color: #c77716;
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 /* =====================================================
-   ACTION BUTTONS - VIEW / EDIT FIX
+   ACTION BUTTONS - VIEW / EDIT
 ===================================================== */
 
-/* Action column alignment */
 .status-table td:last-child {
   padding: 12px 10px;
   white-space: nowrap;
   overflow: visible;
 }
 
-/* Keep all action buttons in one clean row */
 .status-table .action-double {
   display: inline-flex;
   align-items: center;
@@ -740,11 +716,9 @@
   vertical-align: middle;
 }
 
-/* Shared button reset */
 .status-table .action-double button,
 .status-table button.action-blue,
-.status-table button.action-green,
-.status-table button.action-eye {
+.status-table button.action-green {
   position: static;
   display: inline-flex;
   align-items: center;
@@ -762,32 +736,16 @@
   visibility: visible;
   transform: none;
   box-shadow: none;
+  max-width: none;
+  text-align: center;
 }
 
-/* Eye button: square */
-.status-table .action-double button.action-eye,
-.status-table button.action-eye {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid #dbe4f0;
-  border-radius: 9px;
-  background: #f1f5f9;
-  color: #475569;
-}
+/* View button */
 
-.status-table .action-double button.action-eye:hover,
-.status-table button.action-eye:hover {
-  background: #e2e8f0;
-  border-color: #cbd5e1;
-}
-
-/* View button: fit the text instead of forcing a square */
 .status-table .action-double button.action-blue,
 .status-table button.action-blue {
   width: auto;
-  min-width: 42px;
+  min-width: 58px;
   height: 32px;
   padding: 0 10px;
   border: 1px solid #d5e5ff;
@@ -802,11 +760,12 @@
   border-color: #bcd4ff;
 }
 
-/* Edit button: fit the text */
+/* Edit button */
+
 .status-table .action-double button.action-green,
 .status-table button.action-green {
   width: auto;
-  min-width: 40px;
+  min-width: 55px;
   height: 32px;
   padding: 0 9px;
   border: 1px solid #c4efd3;
@@ -819,13 +778,6 @@
 .status-table button.action-green:hover {
   background: #c9f2d7;
   border-color: #a7e8bd;
-}
-
-/* Avoid inherited styles stretching action buttons */
-.status-table .action-double button {
-  max-width: none;
-  text-align: center;
-  letter-spacing: normal;
 }
 
 /* =====================================================
@@ -851,7 +803,8 @@
   font-size: 24px;
 }
 
-.empty-table-message h3 {
+.empty-table-message strong {
+  display: block;
   margin: 0 0 7px;
   color: #334155;
   font-size: 15px;
@@ -888,6 +841,46 @@
 
 .reset-filter-button:hover {
   background: #dbeafe;
+}
+
+/* =====================================================
+   ERROR MESSAGE
+===================================================== */
+
+.news-load-error {
+  margin: 15px 20px;
+  padding: 14px 16px;
+  border: 1px solid #f5c9cc;
+  border-radius: 9px;
+  background: #fff5f5;
+  color: #b4232d;
+}
+
+.news-load-error strong {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+
+.news-load-error p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.news-load-error button {
+  padding: 7px 12px;
+  border: 1px solid #f0b7bc;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #b4232d;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.news-load-error button:hover {
+  background: #fff0f0;
 }
 
 /* =====================================================
@@ -994,19 +987,19 @@
   }
 
   .status-summary-card {
-    grid-template-columns: 42px minmax(0, 1fr);
-    column-gap: 10px;
-    padding: 13px;
+    gap: 10px;
+    padding: 11px;
   }
 
   .status-summary-card .summary-icon {
-    width: 42px;
-    height: 52px;
-    font-size: 22px;
+    flex-basis: 48px;
+    width: 48px;
+    height: 48px;
+    font-size: 23px;
   }
 
   .status-summary-card .summary-label {
-    font-size: 13px;
+    font-size: 10px;
   }
 
   .status-summary-card .summary-details h3 {
@@ -1057,18 +1050,18 @@
   }
 
   .status-summary-card {
-    grid-template-columns: 48px minmax(0, 1fr);
-    padding: 15px;
+    height: 88px;
+    padding: 12px;
   }
 
   .status-summary-card .summary-icon {
-    width: 48px;
-    height: 54px;
-    font-size: 24px;
+    flex-basis: 50px;
+    width: 50px;
+    height: 50px;
   }
 
   .status-summary-card .summary-label {
-    font-size: 14px;
+    font-size: 11px;
   }
 
   .status-summary-card .summary-details h3 {
@@ -1076,7 +1069,7 @@
   }
 
   .status-summary-card .summary-details p {
-    font-size: 10px;
+    font-size: 9px;
   }
 }
 
@@ -1107,7 +1100,7 @@
   }
 
   .check-heading h1 {
-    font-size: 25px;
+    font-size: 23px;
   }
 
   .check-heading p {
@@ -1133,22 +1126,22 @@
   }
 
   .status-summary-card {
-    grid-template-columns: 35px minmax(0, 1fr);
-    column-gap: 9px;
-    height: 108px;
-    padding: 12px 10px;
-    border-radius: 12px;
+    gap: 9px;
+    height: 82px;
+    padding: 10px;
+    border-radius: 11px;
   }
 
   .status-summary-card .summary-icon {
-    width: 35px;
-    height: 43px;
-    border-radius: 9px;
+    flex-basis: 39px;
+    width: 39px;
+    height: 39px;
+    border-radius: 50%;
     font-size: 19px;
   }
 
   .status-summary-card .summary-label {
-    font-size: 12px;
+    font-size: 10px;
   }
 
   .status-summary-card .summary-details h3 {
@@ -1156,7 +1149,7 @@
   }
 
   .status-summary-card .summary-details p {
-    font-size: 9px;
+    font-size: 8px;
   }
 
   .status-table-top {
@@ -1166,11 +1159,11 @@
 
   .status-table-top h2,
   .status-table-top h3 {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .status-table-top p {
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .total-news-badge {
@@ -1199,12 +1192,6 @@
     gap: 4px;
   }
 
-  .status-table .action-double button.action-eye {
-    width: 30px;
-    min-width: 30px;
-    height: 30px;
-  }
-
   .status-table .action-double button.action-blue,
   .status-table .action-double button.action-green {
     height: 30px;
@@ -1224,7 +1211,7 @@
   }
 
   .check-heading h1 {
-    font-size: 22px;
+    font-size: 21px;
   }
 
   .status-summary-grid {
@@ -1233,19 +1220,19 @@
   }
 
   .status-summary-card {
-    grid-template-columns: 45px minmax(0, 1fr);
-    height: 105px;
-    padding: 14px;
+    height: 82px;
+    padding: 12px;
   }
 
   .status-summary-card .summary-icon {
-    width: 43px;
-    height: 48px;
-    font-size: 22px;
+    flex-basis: 45px;
+    width: 45px;
+    height: 45px;
+    font-size: 21px;
   }
 
   .status-summary-card .summary-label {
-    font-size: 14px;
+    font-size: 12px;
   }
 
   .status-summary-card .summary-details h3 {
@@ -1266,4 +1253,114 @@
     height: 29px;
     padding: 0 7px;
   }
+}
+/* =====================================================
+   THREE DOT ACTION MENU
+===================================================== */
+
+.action-menu-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.three-dot-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.three-dot-button:hover {
+  border-color: #b7ccf7;
+  background: #eff6ff;
+  color: #2458bd;
+}
+
+.action-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  width: 135px;
+  padding: 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.13);
+}
+
+.action-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.action-dropdown button:hover {
+  background: #eff6ff;
+  color: #2458bd;
+}
+
+.action-dropdown button span {
+  font-size: 14px;
+}
+.action-menu-wrapper {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.action-dropdown {
+  min-width: 150px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 8px 25px rgba(15, 23, 42, 0.16);
+}
+
+.action-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.action-dropdown button:hover {
+  background: #eff6ff;
+  color: #2458bd;
 }

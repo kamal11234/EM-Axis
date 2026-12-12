@@ -1,4 +1,4 @@
-
+import { createPortal } from "react-dom";
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -140,6 +140,11 @@ const CheckNewsStatus = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [openActionId, setOpenActionId] = useState(null);
+const [actionMenuPosition, setActionMenuPosition] = useState({
+  top: 0,
+  left: 0,
+});
 
   const reporterId =
     user.id ?? user.user_id ?? user.userId;
@@ -300,22 +305,24 @@ const CheckNewsStatus = () => {
 };
   // EDIT DRAFT NEWS
   const handleEdit = (row) => {
-    if (row.statusText !== "Draft") {
-      toast.warning(
-        "Only draft news can be edited from this page."
-      );
-      return;
-    }
+  if (
+    row.statusText !== "Draft" &&
+    row.statusText !== "Correction Required"
+  ) {
+    toast.warning("This news cannot be edited.");
+    return;
+  }
 
-    navigate("/reporter/create-news", {
-      state: {
-        news: row.raw,
-        editMode: true,
-        previousPath: `${location.pathname}${location.search}`,
-      },
-    });
-  };
+  setOpenActionId(null);
 
+  navigate("/reporter/create-news", {
+    state: {
+      news: row.raw,
+      editMode: true,
+      previousPath: `${location.pathname}${location.search}`,
+    },
+  });
+};
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("All");
@@ -485,7 +492,7 @@ const CheckNewsStatus = () => {
             <thead>
               <tr>
                 <th>News ID</th>
-                <th>News Title</th>
+                <th>News SLUG</th>
                 <th>Submission Date</th>
                 <th>Editor Name</th>
                 <th>Last Updated</th>
@@ -568,29 +575,72 @@ const CheckNewsStatus = () => {
                         {row.correction}
                       </span>
                     </td>
+<td>
+  <div className="action-menu-wrapper">
+    <button
+      type="button"
+      className="three-dot-button"
+      onClick={(event) => {
+        if (openActionId === row.id) {
+          setOpenActionId(null);
+          return;
+        }
 
-                    <td>
-                      <div className="action-double">
-                        <button
-                          type="button"
-                          className="pill big action-blue"
-                          onClick={() => handleView(row)}
-                        >
-                          <span className="action-eye">👀</span>
-                          View
-                        </button>
+        const rect = event.currentTarget.getBoundingClientRect();
 
-                        {row.statusText === "Draft" && (
-                          <button
-                            type="button"
-                            className="pill big action-green"
-                            onClick={() => handleEdit(row)}
-                          >
-                            ✎ Edit
-                          </button>
-                        )}
-                      </div>
-                    </td>
+        setActionMenuPosition({
+          top: rect.bottom + 6,
+          left: rect.right - 150,
+        });
+
+        setOpenActionId(row.id);
+      }}
+      aria-label="News actions"
+      aria-expanded={openActionId === row.id}
+    >
+      ⋮
+    </button>
+  </div>
+
+  {openActionId === row.id &&
+    createPortal(
+      <div
+        className="action-dropdown"
+        style={{
+          position: "fixed",
+          top: `${actionMenuPosition.top}px`,
+          left: `${actionMenuPosition.left}px`,
+          zIndex: 99999,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionId(null);
+            handleView(row);
+          }}
+        >
+          <span>👁</span>
+          View
+        </button>
+
+        {(row.statusText === "Draft" ||
+          row.statusText === "Correction Required") && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionId(null);
+              handleEdit(row);
+            }}
+          >
+            <span>✏️</span>
+            Edit
+          </button>
+        )}
+      </div>,
+      document.body
+    )}
+</td>
                   </tr>
                 ))
               ) : (

@@ -1,245 +1,52 @@
 
-/* ==========================================
-   REPORTER DASHBOARD LAYOUT
-========================================== */
-
 .dashboard-layout {
   width: 100%;
   min-height: 100vh;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  background: #ffffff;
-  overflow: visible;
+  background: #edf3fc;
 }
-
-.dashboard-layout * {
-  box-sizing: border-box;
-}
-
-/* ==========================================
-   MAIN CONTENT
-========================================== */
 
 .dashboard-main {
-  width: calc(100% - 240px);
-  min-height: calc(100vh - 76px);
-  height: auto;
+  position: relative;
   margin-left: 240px;
-  padding: 0 8px 28px;
+  padding-top: 76px;
+  width: calc(100% - 240px);
+  min-height: 100vh;
   box-sizing: border-box;
-  background: #ffffff;
-  overflow: visible;
-}
-
-/* ==========================================
-   BACK BUTTON AREA
-========================================== */
-
-.reporter-back-wrapper {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 45px;
-  padding: 8px 0 10px;
-  box-sizing: border-box;
-  background: transparent;
+  background: #edf3fc;
+  overflow-x: hidden;
 }
 
 .reporter-back-button {
-  display: inline-flex;
+  position: absolute;
+  top: 92px;
+  left: 26px;
+  width: 36px;
+  height: 36px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 9px 17px;
-  border: none;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #397fe5, #2455ad);
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
+  border: 1px solid #dce5f2;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2456a6;
+  font-size: 25px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(36, 85, 173, 0.22);
-  transition:
-    background 0.25s ease,
-    box-shadow 0.25s ease,
-    transform 0.25s ease;
-}
-
-.reporter-back-arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 29px;
-  height: 29px;
-  flex-shrink: 0;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.19);
-  color: #ffffff;
-  font-size: 21px;
-  line-height: 1;
-  transition:
-    background 0.25s ease,
-    transform 0.25s ease;
+  z-index: 5;
+  transition: 0.2s ease;
 }
 
 .reporter-back-button:hover {
-  background: linear-gradient(135deg, #245fbe, #173e83);
-  box-shadow: 0 8px 19px rgba(36, 85, 173, 0.32);
-  transform: translateY(-2px);
+  background: #2456a6;
+  color: #ffffff;
 }
-
-.reporter-back-button:hover .reporter-back-arrow {
-  background: rgba(255, 255, 255, 0.28);
-  transform: translateX(-3px);
-}
-
-.reporter-back-button:active {
-  transform: translateY(0) scale(0.97);
-  box-shadow: 0 3px 7px rgba(36, 85, 173, 0.2);
-}
-
-.reporter-back-button:focus-visible {
-  outline: 3px solid #8cbaff;
-  outline-offset: 3px;
-}
-
-/* Keep back button visible */
-
-.dashboard-layout .dashboard-main .reporter-back-wrapper {
-  display: flex;
-  visibility: visible;
-  opacity: 1;
-  position: relative;
-  z-index: 5;
-}
-
-.dashboard-layout .dashboard-main .reporter-back-button {
-  display: inline-flex;
-  visibility: visible;
-  opacity: 1;
-}
-
-/* ==========================================
-   ALTERNATIVE PAGE BACK ARROW
-========================================== */
-
-.page-back-arrow-wrapper {
-  display: flex;
-  align-items: center;
-  padding: 8px;
-  background: transparent;
-}
-
-.page-back-arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 50%;
-  background: #e7efff;
-  color: #2455ad;
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    transform 0.2s ease;
-}
-
-.page-back-arrow:hover {
-  background: #cbdcff;
-  transform: translateX(-3px);
-}
-
-.page-back-arrow:focus-visible {
-  outline: 2px solid #2455ad;
-  outline-offset: 3px;
-}
-
-/* ==========================================
-   REMOVE LIGHT-BLUE LAYOUT BACKGROUND
-========================================== */
-
-.dashboard-layout,
-.dashboard-layout .dashboard-main {
-  background-color: #ffffff;
-}
-
-/* ==========================================
-   RESPONSIVE LAYOUT
-========================================== */
 
 @media (max-width: 768px) {
-  .dashboard-layout {
-    width: 100%;
-    min-height: 100vh;
-    height: auto;
-  }
-
-  .dashboard-layout .dashboard-main {
-    width: 100%;
-    min-height: calc(100vh - 76px);
-    height: auto;
+  .dashboard-main {
     margin-left: 0;
-    padding: 0 8px 22px;
-    overflow: visible;
-  }
-
-  .reporter-back-wrapper {
-    padding: 8px 0 10px;
+    width: 100%;
   }
 
   .reporter-back-button {
-    gap: 8px;
-    padding: 8px 14px 8px 10px;
-    border-radius: 10px;
+    left: 16px;
   }
-
-  .reporter-back-arrow {
-    width: 27px;
-    height: 27px;
-  }
-
-  .page-back-arrow-wrapper {
-    padding: 8px;
-  }
-}
-/* FIX: RESTORE PAGE SCROLLING */
-
-html,
-body,
-#root {
-  min-height: 100%;
-  height: auto !important;
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
-}
-
-.dashboard-layout {
-  height: auto !important;
-  min-height: 100vh;
-  overflow: visible !important;
-}
-
-.dashboard-main {
-  height: auto !important;
-  min-height: calc(100vh - 76px);
-  overflow: visible !important;
-  overflow-y: visible !important;
-  overflow-x: visible !important;
-}
-
-/* Keep sidebar fixed without blocking page scroll */
-.sidebar {
-  position: fixed;
-  top: 76px;
-  height: calc(100vh - 76px);
-  overflow-y: auto;
 }
