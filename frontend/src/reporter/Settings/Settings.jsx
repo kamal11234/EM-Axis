@@ -94,19 +94,23 @@ function Setting() {
     <div className="reporter-settings">
 
       {/* PAGE HEADER */}
-      <div className="settings-header">
-        <div>
-           <h1>Settings</h1>
+<div className="settings-header">
+  <div className="settings-page-heading">
 
-          <p>
-            Manage your account preferences and application settings.
-          </p>
-        </div>
-
-        <div className="settings-header-icon">
-          ⚙
-        </div>
+    <div className="settings-title-row">
+      <div className="settings-heading-icon settings-page-icon">
+        ⚙️
       </div>
+
+      <h1>Settings</h1>
+    </div>
+
+    <p>
+      Manage your account preferences and application settings.
+    </p>
+
+  </div>
+</div>
 
       {/* SETTINGS CARDS */}
       <div className="settings-grid">

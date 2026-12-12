@@ -9,7 +9,7 @@
   padding: 25px 27px 35px;
   background: #f5f7fc;
   color: #263449;
-  font-family: "Inter", "Segoe UI", sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   box-sizing: border-box;
 }
 
@@ -26,41 +26,49 @@
   margin-bottom: 25px;
 }
 
-.settings-breadcrumb {
-  margin-bottom: 9px;
-  color: #8b97a9;
-  font-size: 12px;
-  font-weight: 500;
+.settings-title-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
-.settings-breadcrumb span {
-  margin: 0 7px;
-  color: #3474d8;
-}
-
-.settings-header h1 {
+.settings-title-row h1 {
   margin: 0;
   color: #1f2d42;
-  font-size: 27px;
-  font-weight: 750;
+  font-size: 30px;
+  font-weight: 800;
 }
 
-.settings-header p {
-  margin: 7px 0 0;
+.settings-page-icon {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #2672D8;
+  color: #ffffff;
+  border-radius: 12px;
+  font-size: 27px;
+  box-shadow: 0 4px 10px rgba(38, 114, 216, 0.18);
+}
+
+.settings-page-heading > p {
+  margin: 9px 0 0;
   color: #8995a7;
   font-size: 13px;
 }
 
-.settings-header-icon {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #eaf1ff;
-  color: #3474d8;
-  border-radius: 12px;
-  font-size: 23px;
+@media (max-width: 600px) {
+  .settings-title-row h1 {
+    font-size: 23px;
+  }
+
+  .settings-page-icon {
+    width: 46px;
+    height: 46px;
+    font-size: 23px;
+  }
 }
 
 /* SETTINGS GRID */
@@ -165,7 +173,7 @@
   border: 1px solid #e1e7f0;
   border-radius: 7px;
   outline: none;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   cursor: pointer;
   transition: 0.2s ease;
@@ -350,7 +358,7 @@
   height: 42px;
   padding: 0 18px;
   border-radius: 7px;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;

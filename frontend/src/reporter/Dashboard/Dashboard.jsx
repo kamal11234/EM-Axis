@@ -550,7 +550,7 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
 
   return (
     <div className="dashboard-content">
-      {/* WELCOME BANNER */}
+      
       {/* WELCOME BANNER */}
 <section className="welcome-section">
   <img
@@ -560,8 +560,7 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
   />
 
   <div className="welcome-text">
-    <span className="welcome-eyebrow">REPORTER DASHBOARD</span>
-    <h1>Welcome to EM-AXIS</h1>
+     <h1>Welcome to EM-AXIS</h1>
     <h3>{userName}</h3>
     <p>
       Create, manage and track your news stories

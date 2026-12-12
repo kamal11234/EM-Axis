@@ -338,7 +338,7 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
       {/* PAGE HEADER */}
       <div className="check-header">
         <div className="check-heading">
-          <div className="check-heading-icon">▤</div>
+          <div className="check-heading-icon">📊</div>
 
           <div>
             <h1>Check News Status</h1>

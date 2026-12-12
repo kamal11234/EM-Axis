@@ -44,7 +44,7 @@
   background: #f5f7fc;
   color: var(--text);
   box-sizing: border-box;
-  font-family: "Inter", "Segoe UI", sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
 }
 
 .dashboard-content * {
@@ -72,7 +72,8 @@
 }
 
 /* Right side banner image */
-.welcome-section .welcome-banner-image {
+.welcome-section .welcome-banner-image
+ {
   position: absolute;
   top: 0;
   right: 0;
@@ -126,17 +127,17 @@
 }
 
 .welcome-section .welcome-text h1 {
-  font-size: 27px;
-  font-weight: 700;
+  font-size: 35px;
+  font-weight: 800;
   margin: 0 0 5px;
-  color: #172b43;
+  color: #105ebd;
 }
 
 .welcome-section .welcome-text h3 {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 25px;
+  font-weight: 700;
   margin: 0 0 5px;
-  color: #172b43;
+  color: #2b405a;
 }
 
 .welcome-section .welcome-text p {

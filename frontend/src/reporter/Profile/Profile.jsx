@@ -358,7 +358,7 @@ function Profile() {
       <div className="profile-page-header">
         <div className="profile-heading">
           <div className="profile-user-icon">
-            <span>♙</span>
+            <span>👨‍💼</span>
           </div>
 
           <div>

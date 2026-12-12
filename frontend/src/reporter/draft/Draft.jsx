@@ -392,7 +392,7 @@ function Draft() {
       {/* PAGE HEADER */}
       <div className="draft-page-header">
         <div className="draft-heading">
-          <div className="draft-heading-icon">▤</div>
+          <div className="draft-heading-icon">📝</div>
 
           <div>
             <h1>Draft</h1>

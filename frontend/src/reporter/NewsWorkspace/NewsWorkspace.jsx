@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./newsworkspace.css";
@@ -13,13 +13,82 @@ const emptyMedia = () => ({
   documents: [],
   images: [],
 });
+function normalizeIncomingMedia(input) {
+  const result = emptyMedia();
 
+  if (!input) return result;
+
+  let media = input;
+
+  if (typeof media === "string") {
+    try {
+      media = JSON.parse(media);
+    } catch {
+      return result;
+    }
+  }
+
+  // TotalNews se media array aa raha hai
+  if (Array.isArray(media)) {
+    media.forEach((file) => {
+      const category = String(
+        file.category || file.type || "documents"
+      ).toLowerCase();
+
+      const type =
+        category === "image" || category === "images"
+          ? "images"
+          : category === "video" || category === "videos"
+            ? "video"
+            : category === "audio" || category === "audios"
+              ? "audio"
+              : "documents";
+
+      result[type].push(file);
+    });
+
+    return result;
+  }
+
+  // Backend se media object aa raha hai
+  const aliases = {
+    audio: ["audio", "audios"],
+    video: ["video", "videos"],
+    images: ["images", "image"],
+    documents: ["documents", "document", "files"],
+  };
+
+  Object.entries(aliases).forEach(([type, keys]) => {
+    const files = keys.flatMap((key) =>
+      Array.isArray(media[key]) ? media[key] : []
+    );
+
+    result[type] = files;
+  });
+
+  return result;
+}
 function NewsWorkspace() {
   const location = useLocation();
   const navigate = useNavigate();
 
   const incomingState = location.state || {};
   const incoming = incomingState.newsDetails || {};
+  const isViewMode =
+  incomingState.openMediaOnView === true &&
+  incomingState.editMode !== true;
+
+const previousPath =
+  incomingState.previousPath || "/reporter/total-news";
+
+const initialMedia = normalizeIncomingMedia(
+  incomingState.mediaFiles ||
+  incoming.media_files ||
+  incoming.mediaFiles ||
+  incoming.attachments ||
+  incoming.media ||
+  {}
+);
 
   const toDateTimeLocal = (value) => {
     if (!value) return "";
@@ -38,22 +107,54 @@ function NewsWorkspace() {
       typeof file === "string" ? { name: file } : file
     );
 
-  const initialMedia = incomingState.mediaFiles || {};
 
   const [details, setDetails] = useState({
-    newsId: incoming.newsId || incoming.id || "Auto Generated",
-    newsFormat: incoming.newsFormat || incoming.format || "",
-    newsSlug: incoming.newsSlug || incoming.slug || "",
-    location: incoming.location || "",
-    eventDate: toDateTimeLocal(
-      incoming.eventDate || incoming.dateTime || ""
-    ),
-  });
+  newsId:
+    incoming.newsId ||
+    incoming.id ||
+    incoming.news_id ||
+    "Auto Generated",
 
-  const [script, setScript] = useState(incomingState.script || "");
+  newsFormat:
+    incoming.newsFormat ||
+    incoming.news_format ||
+    incoming.format ||
+    "",
+
+  newsSlug:
+    incoming.newsSlug ||
+    incoming.news_slug ||
+    incoming.slug ||
+    incoming.title ||
+    "",
+
+  location: incoming.location || "",
+
+  eventDate: toDateTimeLocal(
+    incoming.eventDate ||
+    incoming.event_date ||
+    incoming.dateTime ||
+    incoming.created_at ||
+    incoming.createdAt ||
+    ""
+  ),
+});
+
+  const [script, setScript] = useState(
+  incomingState.script ||
+  incoming.script ||
+  incoming.news_script ||
+  incoming.content ||
+  incoming.description ||
+  ""
+);
   const [breakingNews, setBreakingNews] = useState(
-    Boolean(incomingState.breakingNews)
-  );
+  Boolean(
+    incomingState.breakingNews ??
+    incoming.breaking_news ??
+    incoming.breakingNews
+  )
+);
 
   const [mediaFiles, setMediaFiles] = useState(() => ({
     audio: restoreMedia(initialMedia.audio || []),
@@ -67,6 +168,9 @@ function NewsWorkspace() {
   const [editingDetails, setEditingDetails] = useState(false);
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Media preview state
+  const [previewMedia, setPreviewMedia] = useState(null);
 
   const [draftId, setDraftId] = useState(
     Number(incomingState.draftId) > 0
@@ -119,6 +223,128 @@ function NewsWorkspace() {
     );
   };
 
+  // GET FILE NAME
+  const getFileName = (file) =>
+    file?.name || file?.originalname || file?.filename || "Media file";
+
+  // GET MEDIA URL
+  const getMediaUrl = (file, type) => {
+    if (!file) return "";
+
+    // Newly selected local file
+    if (typeof File !== "undefined" && file instanceof File) {
+      return URL.createObjectURL(file);
+    }
+
+    const rawUrl =
+      file.url ||
+      file.path ||
+      file.fileUrl ||
+      "";
+
+    if (rawUrl) {
+      if (
+        rawUrl.startsWith("http://") ||
+        rawUrl.startsWith("https://") ||
+        rawUrl.startsWith("blob:") ||
+        rawUrl.startsWith("data:")
+      ) {
+        return rawUrl;
+      }
+
+      return `${API_BASE}/${rawUrl.replace(/^\/+/, "")}`;
+    }
+
+    // Fallback for older uploaded media metadata
+    if (file.filename) {
+      return `${API_BASE}/uploads/${type}/${encodeURIComponent(
+        file.filename
+      )}`;
+    }
+
+    return "";
+  };
+
+  // DETECT MEDIA MIME TYPE
+  const getMediaMimeType = (file, type) => {
+    if (file?.type) return file.type;
+    if (file?.mimeType) return file.mimeType;
+
+    const name = getFileName(file).toLowerCase();
+
+    if (type === "images") {
+      if (name.endsWith(".png")) return "image/png";
+      if (name.endsWith(".gif")) return "image/gif";
+      if (name.endsWith(".webp")) return "image/webp";
+      if (name.endsWith(".svg")) return "image/svg+xml";
+      return "image/jpeg";
+    }
+
+    if (type === "video") {
+      if (name.endsWith(".webm")) return "video/webm";
+      if (name.endsWith(".mov")) return "video/quicktime";
+      return "video/mp4";
+    }
+
+    if (type === "audio") {
+      if (name.endsWith(".wav")) return "audio/wav";
+      if (name.endsWith(".ogg")) return "audio/ogg";
+      return "audio/mpeg";
+    }
+
+    if (name.endsWith(".pdf")) return "application/pdf";
+    if (name.endsWith(".txt")) return "text/plain";
+
+    return file?.mimeType || "";
+  };
+
+  // OPEN MEDIA PREVIEW
+  const openMediaPreview = (file, type) => {
+    const url = getMediaUrl(file, type);
+    const mimeType = getMediaMimeType(file, type);
+
+    if (!url) {
+      toast.warning(
+        "Preview is unavailable because this file has no stored file URL."
+      );
+      return;
+    }
+
+    setPreviewMedia({
+      file,
+      type,
+      url,
+      mimeType,
+      name: getFileName(file),
+    });
+  };
+
+  // CLOSE MEDIA PREVIEW
+  const closeMediaPreview = () => {
+    setPreviewMedia(null);
+  };
+
+  // CLEAN UP LOCAL OBJECT URL AND SUPPORT ESCAPE KEY
+  useEffect(() => {
+    if (!previewMedia) return;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        closeMediaPreview();
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+
+      if (previewMedia.url?.startsWith("blob:")) {
+        URL.revokeObjectURL(previewMedia.url);
+      }
+    };
+  }, [previewMedia]);
+
   // REMOVE MEDIA FILE
   const removeMediaFile = (type, index) => {
     const file = mediaFiles[type][index];
@@ -130,7 +356,9 @@ function NewsWorkspace() {
       ),
     }));
 
-    toast.info(`${file?.name || "Media file"} removed from the workspace.`);
+    toast.info(
+      `${getFileName(file)} removed from the workspace.`
+    );
   };
 
   // ALL MEDIA FILES
@@ -237,7 +465,7 @@ function NewsWorkspace() {
     Object.fromEntries(
       Object.entries(mediaFiles).map(([type, files]) => [
         type,
-        files.map((file) => file?.name || String(file)),
+        files.map((file) => getFileName(file)),
       ])
     );
 
@@ -254,6 +482,34 @@ function NewsWorkspace() {
     breakingNews,
     mediaFiles: getMediaMetadata(),
   });
+
+  // CREATE MULTIPART DATA FOR NEWS SUBMISSION
+  const getSubmissionFormData = (reporterId) => {
+    const formData = new FormData();
+
+    formData.append("reporterId", reporterId);
+    formData.append("newsFormat", details.newsFormat.trim());
+    formData.append("newsSlug", details.newsSlug.trim());
+    formData.append("location", details.location.trim());
+
+    formData.append(
+      "eventDate",
+      new Date(details.eventDate).toISOString()
+    );
+
+    formData.append("script", script.trim());
+    formData.append("breakingNews", String(breakingNews));
+
+    Object.entries(mediaFiles).forEach(([type, files]) => {
+      files.forEach((file) => {
+        if (typeof File !== "undefined" && file instanceof File) {
+          formData.append(type, file);
+        }
+      });
+    });
+
+    return formData;
+  };
 
   // SAVE OR UPDATE DRAFT
   const saveDraft = async () => {
@@ -338,14 +594,11 @@ function NewsWorkspace() {
 
     try {
       const { reporterId } = getReporter();
-      const payload = getPayload(reporterId);
+      const formData = getSubmissionFormData(reporterId);
 
       const response = await fetch(`${API_BASE}/api/news`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
+        body: formData,
       });
 
       const result = await response.json().catch(() => ({}));
@@ -354,17 +607,23 @@ function NewsWorkspace() {
         throw new Error(result.message || "Unable to submit news.");
       }
 
-      // Delete the draft after news submission succeeds.
       if (Number.isInteger(draftId) && draftId > 0) {
         try {
           const deleteResponse = await fetch(
             `${API_BASE}/api/news/drafts/${draftId}?reporterId=${reporterId}`,
-            { method: "DELETE" }
+            {
+              method: "DELETE",
+            }
           );
 
-          const deleteResult = await deleteResponse.json().catch(() => ({}));
+          const deleteResult = await deleteResponse
+            .json()
+            .catch(() => ({}));
 
-          if (!deleteResponse.ok || deleteResult.success === false) {
+          if (
+            !deleteResponse.ok ||
+            deleteResult.success === false
+          ) {
             toast.warning(
               "News was submitted, but the saved draft could not be deleted."
             );
@@ -415,13 +674,249 @@ function NewsWorkspace() {
     });
   };
 
+  // MEDIA PREVIEW MODAL
+  const renderMediaModal = () => {
+    if (!previewMedia) return null;
+
+    const { type, url, mimeType, name } = previewMedia;
+   const isPdf =
+  mimeType === "application/pdf" ||
+  (name || "").toLowerCase().endsWith(".pdf");
+
+    return (
+      <div
+        className="media-preview-overlay"
+        onClick={closeMediaPreview}
+        role="presentation"
+      >
+        <section
+          className="media-preview-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${name}`}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="media-preview-header">
+            <div className="media-preview-title">
+              <span>{mediaIcon(type)}</span>
+              <div>
+                <h3>{name}</h3>
+                <p>Media Preview</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="media-preview-close"
+              onClick={closeMediaPreview}
+              aria-label="Close preview"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="media-preview-content">
+            {type === "images" && (
+              <img
+                className="media-preview-image"
+                src={url}
+                alt={name}
+              />
+            )}
+
+            {type === "video" && (
+              <video
+                className="media-preview-video"
+                src={url}
+                controls
+                playsInline
+              >
+                Your browser does not support video playback.
+              </video>
+            )}
+
+            {type === "audio" && (
+              <div className="media-preview-audio">
+                <div className="audio-preview-icon">🎵</div>
+                <h3>{name}</h3>
+                <audio src={url} controls>
+                  Your browser does not support audio playback.
+                </audio>
+              </div>
+            )}
+
+            {type === "documents" && isPdf && (
+              <iframe
+                className="media-preview-pdf"
+                src={url}
+                title={name}
+              />
+            )}
+
+            {type === "documents" && !isPdf && (
+              <div className="media-preview-document">
+                <div className="document-preview-icon">📄</div>
+                <h3>{name}</h3>
+                <p>
+                  This document format cannot be displayed directly
+                  in the preview window.
+                </p>
+
+                <div className="document-preview-actions">
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Open File
+                  </a>
+
+                  <a href={url} download={name}>
+                    Download File
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="media-preview-footer">
+            <span>{name}</span>
+
+            <a href={url} download={name}>
+              Download
+            </a>
+          </div>
+        </section>
+      </div>
+    );
+  };
+// ======================== READ ONLY NEWS VIEW ========================
+
+if (isViewMode) {
+  return (
+    <main className="news-workspace-page">
+
+      <header className="workspace-page-header">
+        <span className="workspace-badge">REPORTER PANEL</span>
+        <h1>News Details</h1>
+        <p>View your submitted news and uploaded media files.</p>
+      </header>
+
+      <section className="workspace-card">
+
+        <div className="section-heading">
+          <div className="section-icon">📰</div>
+
+          <div>
+            <h2>{details.newsSlug || "News Details"}</h2>
+            <p>Complete news information and attachments.</p>
+          </div>
+        </div>
+
+        {/* NEWS DETAILS */}
+        <div className="preview-details">
+
+          <div>
+            <span>NEWS ID</span>
+            <strong>{details.newsId || "—"}</strong>
+          </div>
+
+          <div>
+            <span>NEWS FORMAT</span>
+            <strong>{details.newsFormat || "—"}</strong>
+          </div>
+
+          <div>
+            <span>NEWS SLUG</span>
+            <strong>{details.newsSlug || "—"}</strong>
+          </div>
+
+          <div>
+            <span>REPORTING LOCATION</span>
+            <strong>{details.location || "—"}</strong>
+          </div>
+
+          <div>
+            <span>EVENT DATE & TIME</span>
+            <strong>{formatDate(details.eventDate)}</strong>
+          </div>
+
+          <div>
+            <span>BREAKING NEWS</span>
+            <strong>{breakingNews ? "Yes" : "No"}</strong>
+          </div>
+
+        </div>
+
+        {/* NEWS SCRIPT */}
+        <div className="preview-block">
+          <label>NEWS SCRIPT</label>
+
+          <div className="preview-script">
+            {script || "No news script available."}
+          </div>
+        </div>
+
+        {/* MEDIA FILES */}
+        <div className="preview-block">
+
+          <label>
+            UPLOADED MEDIA ({allMedia.length})
+          </label>
+
+          {allMedia.length === 0 ? (
+            <div className="no-media">
+              No media files uploaded for this news.
+            </div>
+          ) : (
+            <div className="preview-media">
+
+              {allMedia.map(({ type, file, index }) => (
+                <button
+                  type="button"
+                  className="preview-media-item preview-media-clickable"
+                  key={`${type}-${getFileName(file)}-${index}`}
+                  onClick={() => openMediaPreview(file, type)}
+                  title={`Preview ${getFileName(file)}`}
+                >
+                  <span>
+                    {mediaIcon(type)} {getFileName(file)}
+                  </span>
+
+                  <span className="media-view-label">
+                    View
+                  </span>
+                </button>
+              ))}
+
+            </div>
+          )}
+        </div>
+
+        {/* BACK BUTTON */}
+        <div className="preview-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => navigate(previousPath)}
+          >
+            ← Back to Total News
+          </button>
+        </div>
+
+      </section>
+
+      {renderMediaModal()}
+
+    </main>
+  );
+}
   // ======================== NEWS PREVIEW ========================
 
   if (showPreview) {
     return (
       <main className="news-workspace-page">
         <header className="workspace-page-header">
-          <span className="workspace-badge">REPORTER PANEL</span>
           <h1>News Preview</h1>
           <p>Review your news before submission.</p>
         </header>
@@ -569,14 +1064,17 @@ function NewsWorkspace() {
             ) : (
               <div className="preview-media">
                 {allMedia.map(({ type, file, index }) => (
-                  <div
-                    className="preview-media-item"
-                    key={`${type}-${file.name}-${index}`}
+                  <button
+                    type="button"
+                    className="preview-media-item preview-media-clickable"
+                    key={`${type}-${getFileName(file)}-${index}`}
+                    onClick={() => openMediaPreview(file, type)}
                   >
                     <span>
-                      {mediaIcon(type)} {file.name}
+                      {mediaIcon(type)} {getFileName(file)}
                     </span>
-                  </div>
+                    <span className="media-view-label">View</span>
+                  </button>
                 ))}
               </div>
             )}
@@ -627,6 +1125,8 @@ function NewsWorkspace() {
             </div>
           )}
         </section>
+
+        {renderMediaModal()}
       </main>
     );
   }
@@ -774,15 +1274,27 @@ function NewsWorkspace() {
             {allMedia.map(({ type, file, index }) => (
               <div
                 className="uploaded-file"
-                key={`${type}-${file.name}-${index}`}
+                key={`${type}-${getFileName(file)}-${index}`}
               >
-                <span>
-                  {mediaIcon(type)} {file.name}
-                </span>
+                <button
+                  type="button"
+                  className="uploaded-file-preview"
+                  onClick={() => openMediaPreview(file, type)}
+                  title="Click to preview"
+                >
+                  <span className="uploaded-file-icon">
+                    {mediaIcon(type)}
+                  </span>
+                  <span className="uploaded-file-name">
+                    {getFileName(file)}
+                  </span>
+                  <span className="uploaded-file-view">View</span>
+                </button>
 
                 <button
                   type="button"
-                  aria-label={`Remove ${file.name}`}
+                  className="uploaded-file-remove"
+                  aria-label={`Remove ${getFileName(file)}`}
                   onClick={() => removeMediaFile(type, index)}
                 >
                   ×
@@ -826,6 +1338,8 @@ function NewsWorkspace() {
           </div>
         )}
       </section>
+
+      {renderMediaModal()}
     </main>
   );
 }

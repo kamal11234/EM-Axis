@@ -329,7 +329,7 @@
   border-radius: 8px;
   background: #fff;
   color: #315ca9;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -368,7 +368,7 @@
   border-radius: 9px;
   background: #fff;
   color: #35445e;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 450;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -661,7 +661,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: #fff;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 15px;
   cursor: pointer;
   transition: background 0.2s ease, transform 0.2s ease;
@@ -732,7 +732,7 @@
   border-radius: 7px;
   background: #1b50b0;
   color: #fff;
-  font-family: inherit;
+ font-family: "Segoe UI", Arial, sans-serif;
   font-size: 11px;
   font-weight: 650;
   cursor: pointer;
@@ -923,7 +923,7 @@
   border-radius: 9px;
   background: #fff;
   color: #35445e;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 450;
 }
@@ -956,7 +956,7 @@
   padding: 10px 15px;
   border: 1px solid transparent;
   border-radius: 8px;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -1548,4 +1548,260 @@
 .total-action-dropdown button span {
   width: 18px;
   text-align: center;
+}
+/* ================= UPLOADED MEDIA ================= */
+
+.total-media-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 70px;
+  max-width: 125px;
+}
+
+.total-media-image-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 43px;
+  height: 40px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #dce5f5;
+  border-radius: 7px;
+  background: #eef2ff;
+  cursor: pointer;
+}
+
+.total-media-image-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.total-media-image-button:hover {
+  border-color: #2458ba;
+}
+
+.total-media-count {
+  width: 100%;
+  color: #64748b;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.total-attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.total-attachment-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid #e0e8f5;
+  border-radius: 6px;
+  background: #f5f8ff;
+  color: #315ca9;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.total-attachment-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.total-attachment-button:hover {
+  background: #eaf1ff;
+}
+
+/* ================= MEDIA PREVIEW MODAL ================= */
+
+.total-media-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(12, 24, 45, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.total-media-preview-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 850px;
+  max-height: 90vh;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.total-media-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e8edf5;
+}
+
+.total-media-preview-header > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.total-media-preview-header strong {
+  overflow: hidden;
+  color: #263853;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.total-media-preview-header span {
+  color: #8792a5;
+  font-size: 11px;
+}
+
+.total-media-preview-header button {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f5f7fb;
+  color: #475569;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.total-media-preview-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  max-height: 65vh;
+  padding: 15px;
+  overflow: auto;
+  background: #f5f7fb;
+}
+
+.total-media-preview-content > img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.total-media-preview-content > video {
+  width: 100%;
+  max-height: 60vh;
+  background: #000;
+}
+
+.total-media-preview-content > audio {
+  width: 100%;
+  max-width: 550px;
+}
+
+.total-media-pdf {
+  width: 100%;
+  height: 60vh;
+  border: none;
+  background: #fff;
+}
+
+.total-media-document {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 30px;
+  text-align: center;
+}
+
+.total-media-document > span {
+  font-size: 45px;
+}
+
+.total-media-document strong {
+  color: #263853;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.total-media-document p {
+  color: #8792a5;
+  font-size: 12px;
+}
+
+.total-media-document a {
+  padding: 9px 15px;
+  border-radius: 7px;
+  background: #1b50b0;
+  color: #fff;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.total-media-preview-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 13px 18px;
+  border-top: 1px solid #e8edf5;
+}
+
+.total-media-preview-footer a,
+.total-media-preview-footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 8px 13px;
+  border: 1px solid #dce5f5;
+  border-radius: 7px;
+  background: #fff;
+  color: #315ca9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.total-media-preview-footer a {
+  border-color: #1b50b0;
+  background: #1b50b0;
+  color: #fff;
+}
+
+@media (max-width: 600px) {
+  .total-media-preview-overlay {
+    padding: 8px;
+  }
+
+  .total-media-preview-modal {
+    max-height: 95vh;
+  }
+
+  .total-media-preview-content {
+    padding: 8px;
+  }
 }

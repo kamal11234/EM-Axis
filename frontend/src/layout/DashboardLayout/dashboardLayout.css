@@ -2,21 +2,22 @@
 .dashboard-layout {
   width: 100%;
   min-height: 100vh;
-  background: #edf3fc;
+  color: #ffffff;
 }
 
 .dashboard-main {
   position: relative;
   margin-left: 240px;
-  padding-top: 76px;
+  padding-top: 116px;
   width: calc(100% - 240px);
   min-height: 100vh;
   box-sizing: border-box;
-  background: #edf3fc;
+  color: #ffffff;
   overflow-x: hidden;
 }
 
-.reporter-back-button {
+/* Common Reporter Back Button */
+.dashboard-main > .reporter-back-button {
   position: absolute;
   top: 92px;
   left: 26px;
@@ -33,9 +34,10 @@
   cursor: pointer;
   z-index: 5;
   transition: 0.2s ease;
+
 }
 
-.reporter-back-button:hover {
+.dashboard-main > .reporter-back-button:hover {
   background: #2456a6;
   color: #ffffff;
 }
@@ -46,7 +48,7 @@
     width: 100%;
   }
 
-  .reporter-back-button {
+  .dashboard-main > .reporter-back-button {
     left: 16px;
   }
 }

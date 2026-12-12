@@ -38,7 +38,7 @@ function Sidebar() {
       icon: "🔔",
       path: "/reporter/notifications",
     },
-    { name: "Profile", icon: "👤", path: "/profile" },
+    { name: "Profile", icon: "👨‍💼", path: "/profile" },
     { name: "Settings", icon: "⚙️", path: "/settings" },
   ];
 

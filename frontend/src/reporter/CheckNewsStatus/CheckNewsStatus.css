@@ -45,8 +45,8 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 48px;
-  width: 48px;
-  height: 48px;
+  width: 58px;
+  height: 58px;
   border-radius: 13px;
   background: #e8efff;
   color: #2875d7;
@@ -56,7 +56,7 @@
 .check-heading h1 {
   margin: 0 0 5px;
   color: #172554;
-  font-size: 27px;
+  font-size: 30px;
   font-weight: 800;
   line-height: 1.25;
   letter-spacing: -0.4px;
@@ -119,8 +119,8 @@
   outline: none;
   background: #ffffff;
   color: #1e293b;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 12px;
+   font-family: "Segoe UI", Arial, sans-serif;
+     font-size: 12px;
   box-shadow: none;
   appearance: none;
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -193,7 +193,7 @@
   outline: none;
   background: #ffffff;
   color: #334155;
-  font-family: Arial, Helvetica, sans-serif;
+   font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   box-shadow: none;
   cursor: pointer;
@@ -377,7 +377,7 @@
 .status-table-top h3 {
   margin: 0;
   color: #172554;
-  font-family: Arial, Helvetica, sans-serif;
+   font-family: "Segoe UI", Arial, sans-serif;
   font-size: 17px;
   font-weight: 800;
   line-height: 1.4;
@@ -558,7 +558,7 @@
   display: block;
   margin: 0;
   color: #172554;
-  font-family: Arial, Helvetica, sans-serif;
+   font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.55;
@@ -726,7 +726,7 @@
   flex: 0 0 auto;
   min-width: 0;
   margin: 0;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;

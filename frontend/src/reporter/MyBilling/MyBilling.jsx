@@ -151,16 +151,28 @@ function MyBilling() {
 
   return (
     <div className="mybilling-page">
-      <div className="mybilling-header">
-        <div>
-          <h2>My Billing</h2>
-          <p>View your invoices and payment history.</p>
-        </div>
+      
+          {/* PAGE HEADER */}
+          <div className="mybilling-header">
+            <div className="mybilling-title-group">
 
-        <button className="billing-refresh" onClick={fetchInvoices}>
-          ↻ Refresh
-        </button>
-      </div>
+              <div className="mybilling-title-row">
+                <div className="mybilling-heading-icon">
+                  💳
+                </div>
+
+                <h1>My Billing</h1>
+              </div>
+
+              <p>View your invoices and payment history.</p>
+
+            </div>
+
+            <button className="billing-refresh" onClick={fetchInvoices}>
+              ↻ Refresh
+            </button>
+          </div>
+
 
       {error && <div className="billing-error">{error}</div>}
 

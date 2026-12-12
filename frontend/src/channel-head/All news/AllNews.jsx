@@ -2,7 +2,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import "./AllNews.css";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_BASE = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
 
 const statusOptions = [
   "Pending Review",
@@ -97,6 +99,7 @@ const getStatusClass = (status) => {
   }
 };
 
+// Supports both new object format and old array format
 const getMediaList = (mediaFiles) => {
   let files = mediaFiles;
 
@@ -108,34 +111,125 @@ const getMediaList = (mediaFiles) => {
     }
   }
 
-  if (!Array.isArray(files)) return [];
+  if (!files) return [];
 
-  return files
-    .map((file) => {
-      if (typeof file === "string") {
-        return { url: file, name: file.split("/").pop() };
+  const normalizedFiles = [];
+
+  const normalizeFile = (file, category = "") => {
+    if (typeof file === "string") {
+      return {
+        url: file,
+        name: file.split("/").pop() || "News attachment",
+        type: category,
+        mimeType: "",
+        size: 0,
+      };
+    }
+
+    if (file && typeof file === "object") {
+      return {
+        url: file.url || file.path || file.file_url || file.fileUrl || "",
+        name:
+          file.name ||
+          file.filename ||
+          file.originalname ||
+          "News attachment",
+        type: file.type || file.category || category || "",
+        mimeType: file.mimeType || file.mimetype || file.mime_type || "",
+        size: Number(file.size || 0),
+      };
+    }
+
+    return null;
+  };
+
+  if (Array.isArray(files)) {
+    files.forEach((file) => {
+      const normalized = normalizeFile(file);
+
+      if (normalized?.url) {
+        normalizedFiles.push(normalized);
       }
+    });
 
-      if (file && typeof file === "object") {
-        return {
-          url: file.url || file.path || file.file_url || "",
-          name: file.name || file.filename || "News attachment",
-        };
-      }
+    return normalizedFiles;
+  }
 
-      return null;
-    })
-    .filter((file) => file?.url);
+  if (typeof files === "object") {
+    ["images", "video", "audio", "documents"].forEach((category) => {
+      const categoryFiles = files[category];
+
+      if (!Array.isArray(categoryFiles)) return;
+
+      categoryFiles.forEach((file) => {
+        const normalized = normalizeFile(file, category);
+
+        if (normalized?.url) {
+          normalizedFiles.push(normalized);
+        }
+      });
+    });
+  }
+
+  return normalizedFiles;
 };
 
+// Convert relative backend paths into full URLs
 const getMediaUrl = (url) => {
   if (!url) return "";
 
-  if (/^https?:\/\//i.test(url) || url.startsWith("data:")) {
+  if (/^(https?:\/\/|data:|blob:)/i.test(url)) {
     return url;
   }
 
   return `${API_BASE}/${url.replace(/^\/+/, "")}`;
+};
+
+// Detect media type using MIME, category and extension
+const getMediaType = (file) => {
+  const mime = String(file.mimeType || "").toLowerCase();
+  const type = String(file.type || "").toLowerCase();
+  const url = String(file.url || file.name || "").split("?")[0];
+
+  if (
+    mime.startsWith("image/") ||
+    type === "images" ||
+    /\.(jpg|jpeg|png|gif|webp|avif|svg|bmp)$/i.test(url)
+  ) {
+    return "image";
+  }
+
+  if (
+    mime.startsWith("video/") ||
+    type === "video" ||
+    /\.(mp4|webm|ogg|mov|m4v|avi|mkv)$/i.test(url)
+  ) {
+    return "video";
+  }
+
+  if (
+    mime.startsWith("audio/") ||
+    type === "audio" ||
+    /\.(mp3|wav|ogg|m4a|aac|flac|wma)$/i.test(url)
+  ) {
+    return "audio";
+  }
+
+  return "document";
+};
+
+const formatFileSize = (size) => {
+  if (!size) return "";
+
+  if (size < 1024) {
+    return `${size} B`;
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 function AllNews() {
@@ -403,10 +497,11 @@ function AllNews() {
     };
   }, [viewNews]);
 
+  // News table and preview thumbnail
   const renderThumbnail = (item) => {
     const media = getMediaList(item.mediaFiles);
-    const firstImage = media.find((file) =>
-      /\.(jpg|jpeg|png|gif|webp|avif)(\?.*)?$/i.test(file.url)
+    const firstImage = media.find(
+      (file) => getMediaType(file) === "image"
     );
 
     if (firstImage) {
@@ -424,7 +519,9 @@ function AllNews() {
     return item.thumbnail;
   };
 
-  const detailMedia = viewNews ? getMediaList(viewNews.mediaFiles) : [];
+  const detailMedia = viewNews
+    ? getMediaList(viewNews.mediaFiles)
+    : [];
 
   return (
     <div className="all-news-page">
@@ -988,6 +1085,7 @@ function AllNews() {
                 </div>
               )}
 
+              {/* ATTACHED MEDIA */}
               <div className="news-detail-section">
                 <h3>Attached Media</h3>
 
@@ -995,22 +1093,93 @@ function AllNews() {
                   <div className="news-detail-media">
                     {detailMedia.map((file, index) => {
                       const url = getMediaUrl(file.url);
-                      const isImage = /\.(jpg|jpeg|png|gif|webp|avif)(\?.*)?$/i.test(
-                        file.url
-                      );
+                      const mediaType = getMediaType(file);
 
                       return (
-                        <div className="news-detail-media-item" key={`${file.url}-${index}`}>
-                          {isImage ? (
-                            <a href={url} target="_blank" rel="noreferrer">
-                              <img src={url} alt={file.name} />
-                            </a>
-                          ) : (
-                            <a href={url} target="_blank" rel="noreferrer">
-                              <span className="news-media-file-icon">📎</span>
-                              <span>{file.name}</span>
-                            </a>
+                        <div
+                          className="news-detail-media-item"
+                          key={`${file.url}-${index}`}
+                        >
+                          <div className="channel-media-name">
+                            <strong title={file.name}>
+                              {file.name}
+                            </strong>
+
+                            <small>
+                              {mediaType.toUpperCase()}
+                              {file.size > 0
+                                ? ` · ${formatFileSize(file.size)}`
+                                : ""}
+                            </small>
+                          </div>
+
+                          {mediaType === "image" && (
+                            <div className="channel-media-preview">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <img
+                                  src={url}
+                                  alt={file.name}
+                                  loading="lazy"
+                                />
+                              </a>
+                            </div>
                           )}
+
+                          {mediaType === "video" && (
+                            <div className="channel-media-preview">
+                              <video
+                                controls
+                                preload="metadata"
+                                src={url}
+                              >
+                                Your browser does not support video playback.
+                              </video>
+                            </div>
+                          )}
+
+                          {mediaType === "audio" && (
+                            <div className="channel-media-preview">
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={url}
+                              >
+                                Your browser does not support audio playback.
+                              </audio>
+                            </div>
+                          )}
+
+                          {mediaType === "document" && (
+                            <div className="channel-document-preview">
+                              <span className="channel-document-icon">📄</span>
+                              <span className="channel-document-label">
+                                Document Attachment
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="channel-media-actions">
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Open
+                            </a>
+
+                            <a
+                              href={url}
+                              download={file.name}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Download
+                            </a>
+                          </div>
                         </div>
                       );
                     })}

@@ -10,7 +10,7 @@
   box-sizing: border-box;
    background: #f5f7fc;
   color: #172b59;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
 }
 
 .profile-page *,
@@ -81,7 +81,7 @@
 .profile-heading h1 {
   margin: 0 0 6px;
   color: #142957;
-  font-size: 29px;
+  font-size: 30px;
   font-weight: 800;
 }
 
@@ -459,7 +459,7 @@
   outline: none;
   background: #fff;
   color: #111827;
-  font-family: inherit;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 13px;
   font-weight: 600;
   transition: border-color 0.2s, box-shadow 0.2s;

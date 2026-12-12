@@ -18,6 +18,7 @@ function DashboardLayout({ children }) {
       <Sidebar />
 
       <main className="dashboard-main">
+
         {!isDashboard && (
           <button
             type="button"
@@ -30,6 +31,7 @@ function DashboardLayout({ children }) {
         )}
 
         {children}
+
       </main>
     </div>
   );

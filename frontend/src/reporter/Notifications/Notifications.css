@@ -10,11 +10,11 @@
   box-sizing: border-box;
   background: #f5f7fc;
   color: #202b3c;
-  font-family: "Inter", "Segoe UI", sans-serif;
 }
 
 .notifications-page * {
   box-sizing: border-box;
+  font-family: "Segoe UI", Arial, sans-serif;
 }
 
 /* =====================================
@@ -36,8 +36,8 @@
 }
 
 .notifications-heading-icon {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,7 +51,7 @@
 .notifications-heading-left h1 {
   margin: 0 0 5px;
   color: #172d55;
-  font-size: 27px;
+  font-size: 30px;
   font-weight: 800;
 }
 

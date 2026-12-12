@@ -1,3 +1,6 @@
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
 const cron = require("node-cron");
 const jwt = require("jsonwebtoken");
 const express = require("express");
@@ -26,6 +29,113 @@ const PORT = process.env.PORT || 5000;
 // =====================================
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
+// =====================================
+// MEDIA FILE UPLOAD CONFIGURATION
+// =====================================
+
+const uploadRoot = path.join(__dirname, "uploads");
+
+const mediaFolders = {
+  audio: path.join(uploadRoot, "audio"),
+  video: path.join(uploadRoot, "video"),
+  images: path.join(uploadRoot, "images"),
+  documents: path.join(uploadRoot, "documents"),
+};
+
+// Create upload folders automatically
+Object.values(mediaFolders).forEach((folder) => {
+  fs.mkdirSync(folder, { recursive: true });
+});
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const field = file.fieldname;
+
+    if (!mediaFolders[field]) {
+      return cb(new Error("Invalid media category."));
+    }
+
+    cb(null, mediaFolders[field]);
+  },
+
+  filename: (req, file, cb) => {
+    const extension = path.extname(file.originalname).toLowerCase();
+    const uniqueName = `${Date.now()}-${crypto.randomUUID()}${extension}`;
+
+    cb(null, uniqueName);
+  },
+});
+
+const fileFilter = (req, file, cb) => {
+  const allowedTypes = {
+    audio: [
+      "audio/mpeg",
+      "audio/wav",
+      "audio/mp4",
+      "audio/aac",
+      "audio/ogg",
+      "audio/webm",
+    ],
+    video: [
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+      "video/x-msvideo",
+    ],
+    images: [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ],
+    documents: [
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
+  };
+
+  const allowed = allowedTypes[file.fieldname] || [];
+
+  if (!allowed.includes(file.mimetype)) {
+    return cb(new Error(`Invalid file type for ${file.fieldname}.`));
+  }
+
+  cb(null, true);
+};
+
+const upload = multer({
+  storage,
+  fileFilter,
+  limits: {
+    fileSize: 100 * 1024 * 1024,
+    files: 20,
+  },
+});
+
+const uploadNewsMedia = (req, res, next) => {
+  upload.fields([
+    { name: "audio", maxCount: 10 },
+    { name: "video", maxCount: 5 },
+    { name: "images", maxCount: 10 },
+    { name: "documents", maxCount: 10 },
+  ])(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: error.message || "Media upload failed.",
+      });
+    }
+
+    next();
+  });
+};
+
+// Make uploaded files accessible through URLs
+app.use("/uploads", express.static(uploadRoot));
 
 // =====================================
 // HELPERS
@@ -1192,12 +1302,28 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
     });
   }
 });
+const buildUploadedMedia = (files) => {
+  const categories = ["audio", "video", "images", "documents"];
 
+  const media = {};
+
+  categories.forEach((category) => {
+    media[category] = (files?.[category] || []).map((file) => ({
+      name: file.originalname,
+      filename: file.filename,
+      mimeType: file.mimetype,
+      size: file.size,
+      url: `/uploads/${category}/${file.filename}`,
+    }));
+  });
+
+  return media;
+};
 // =====================================
 // CREATE NEWS / SEND TO EDITOR
 // ONLY ACTIVE REPORTER
 // =====================================
-app.post("/api/news", async (req, res) => {
+app.post("/api/news", uploadNewsMedia, async (req, res) => {
   try {
     const {
       reporterId,
@@ -1207,7 +1333,6 @@ app.post("/api/news", async (req, res) => {
       eventDate,
       script,
       breakingNews,
-      mediaFiles,
     } = req.body;
 
     const reporterID = validId(reporterId);
@@ -1233,7 +1358,7 @@ app.post("/api/news", async (req, res) => {
 
     const parsedDate = validEventDate(eventDate);
 
-    if (parsedDate === undefined || parsedDate === null) {
+    if (!parsedDate) {
       return res.status(400).json({
         success: false,
         message: "Invalid event date.",
@@ -1241,13 +1366,13 @@ app.post("/api/news", async (req, res) => {
     }
 
     const reporter = await pool.query(
-  `SELECT id, full_name
-   FROM public.users
-   WHERE id = $1
-     AND LOWER(role) = 'reporter'
-     AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
-  [reporterID]
-);
+      `SELECT id, full_name
+       FROM public.users
+       WHERE id = $1
+         AND LOWER(role) = 'reporter'
+         AND LOWER(COALESCE(account_status, 'Inactive')) = 'active'`,
+      [reporterID]
+    );
 
     if (reporter.rows.length === 0) {
       return res.status(403).json({
@@ -1255,6 +1380,9 @@ app.post("/api/news", async (req, res) => {
         message: "Active reporter account not found.",
       });
     }
+
+    // Actual uploaded files ka metadata
+    const mediaFiles = buildUploadedMedia(req.files);
 
     const result = await pool.query(
       `INSERT INTO public.news (
@@ -1277,13 +1405,14 @@ app.post("/api/news", async (req, res) => {
         location.trim(),
         parsedDate,
         script.trim(),
-        breakingNews === true,
-        JSON.stringify(safeMediaFiles(mediaFiles)),
+        breakingNews === true || breakingNews === "true",
+        JSON.stringify(mediaFiles),
       ]
     );
 
     const news = result.rows[0];
 
+    // Editor notification
     await createEditorNotificationsForNews({
       newsId: news.id,
       title: "New News Submitted",
@@ -1292,19 +1421,21 @@ app.post("/api/news", async (req, res) => {
       type: "info",
       details: `News: ${news.news_slug}\nStatus: ${news.status}`,
     });
-    
-    await createChannelHeadNotification({
-  newsId: news.id,
-  title: "New News Submitted",
-  message: `${reporter.rows[0].full_name} submitted a new news article.`,
-  category: "News Updates",
-  type: "info",
-  details:
-    `News: ${news.news_slug}\n` +
-    `Reporter Name: ${reporter.rows[0].full_name}\n` +
-    `Status: ${news.status}`,
-});
 
+    // Channel Head notification
+    await createChannelHeadNotification({
+      newsId: news.id,
+      title: "New News Submitted",
+      message: `${reporter.rows[0].full_name} submitted a new news article.`,
+      category: "News Updates",
+      type: "info",
+      details:
+        `News: ${news.news_slug}\n` +
+        `Reporter Name: ${reporter.rows[0].full_name}\n` +
+        `Status: ${news.status}`,
+    });
+
+    // Reporter notification
     await createReporterNotification({
       reporterId: reporterID,
       newsId: news.id,
@@ -1315,8 +1446,6 @@ app.post("/api/news", async (req, res) => {
       details:
         "Your news report was submitted successfully. The editorial team can now review it.",
     });
-
-    
 
     return res.status(201).json({
       success: true,

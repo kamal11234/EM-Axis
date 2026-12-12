@@ -95,8 +95,7 @@ function CreateNews() {
       {/* HEADER */}
       <div className="create-news-header">
         <div>
-          <p className="page-badge">REPORTER PANEL</p>
-
+          
           <h1>Create New News</h1>
 
           <p className="page-description">

@@ -66,6 +66,20 @@ function formatTime(value) {
   });
 }
 
+function formatDateForInput(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
 function normalizeFormat(value) {
   if (!value) return "—";
 
@@ -109,7 +123,119 @@ function normalizeStatus(value) {
   return statusMap[normalized] || "Pending";
 }
 
-function getThumbnail(item) {
+function resolveMediaUrl(value) {
+  if (!value || typeof value !== "string") return "";
+
+  const url = value.trim();
+
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("blob:") ||
+    url.startsWith("data:")
+  ) {
+    return url;
+  }
+
+  return `${API_BASE}/${url.replace(/^\/+/, "")}`;
+}
+
+function getNewsMedia(item) {
+  let media =
+    item.media_files ??
+    item.mediaFiles ??
+    item.attachments ??
+    item.media ??
+    {};
+
+  if (typeof media === "string") {
+    try {
+      media = JSON.parse(media);
+    } catch {
+      return [];
+    }
+  }
+
+  if (!media || typeof media !== "object") return [];
+
+  if (Array.isArray(media)) {
+    media = { images: media };
+  }
+
+  const categories = [
+    {
+      keys: ["images", "image"],
+      category: "images",
+      label: "Image",
+    },
+    {
+      keys: ["video", "videos"],
+      category: "video",
+      label: "Video",
+    },
+    {
+      keys: ["audio", "audios"],
+      category: "audio",
+      label: "Audio",
+    },
+    {
+      keys: ["documents", "document", "files"],
+      category: "documents",
+      label: "Document",
+    },
+  ];
+
+  return categories.flatMap(({ keys, category, label }) => {
+    const files = keys.flatMap((key) => {
+      return Array.isArray(media[key]) ? media[key] : [];
+    });
+
+    return files.map((file, index) => {
+      const entry =
+        typeof file === "string"
+          ? { name: file, url: file }
+          : file || {};
+
+      const url = resolveMediaUrl(
+        entry.url ||
+          entry.path ||
+          entry.fileUrl ||
+          entry.file_url ||
+          entry.filename ||
+          ""
+      );
+
+      return {
+        id: `${category}-${index}`,
+        category,
+        label,
+        name:
+          entry.name ||
+          entry.originalname ||
+          entry.originalName ||
+          entry.filename ||
+          `${label} ${index + 1}`,
+        url,
+        mimeType:
+          entry.mimeType ||
+          entry.mimetype ||
+          entry.mime_type ||
+          "",
+      };
+    }).filter((file) => file.url);
+  });
+}
+
+function getThumbnail(item, media) {
+  // First uploaded image gets priority.
+  const firstUploadedImage = media.find(
+    (file) => file.category === "images"
+  );
+
+  if (firstUploadedImage?.url) {
+    return firstUploadedImage.url;
+  }
+
   const image =
     item.thumbnail ||
     item.thumbnail_url ||
@@ -123,25 +249,14 @@ function getThumbnail(item) {
     item.coverImage ||
     "";
 
-  if (!image || typeof image !== "string") return "";
-
-  if (
-    image.startsWith("http://") ||
-    image.startsWith("https://") ||
-    image.startsWith("data:")
-  ) {
-    return image;
-  }
-
-  return `${API_BASE}/${image.replace(/^\/+/, "")}`;
+  return resolveMediaUrl(image);
 }
 
 function mapNewsRecord(item) {
   const createdAt =
     item.created_at || item.createdAt || null;
 
-  const eventDate =
-    item.event_date || item.eventDate || createdAt;
+  const media = getNewsMedia(item);
 
   return {
     id: String(item.id ?? item.news_id ?? item.newsId ?? ""),
@@ -154,7 +269,8 @@ function mapNewsRecord(item) {
       item.newsTitle ||
       "Untitled News",
 
-    thumbnail: getThumbnail(item),
+    thumbnail: getThumbnail(item, media),
+    media,
 
     format: normalizeFormat(
       item.news_format ||
@@ -162,13 +278,14 @@ function mapNewsRecord(item) {
         item.format
     ),
 
-    date: createdAt
-      ? new Date(createdAt).toISOString().slice(0, 10)
-      : "",
-
+    date: formatDateForInput(createdAt),
     displayDate: formatDate(createdAt),
     time: formatTime(createdAt),
-    eventDate,
+
+    eventDate:
+      item.event_date ||
+      item.eventDate ||
+      createdAt,
 
     location: item.location || "—",
 
@@ -219,6 +336,8 @@ function TotalNews() {
     top: 0,
     left: 0,
   });
+
+  const [previewMedia, setPreviewMedia] = useState(null);
 
   // FETCH REPORTER NEWS
   const fetchNews = useCallback(async () => {
@@ -329,7 +448,37 @@ function TotalNews() {
     fetchNews();
   }, [fetchNews, location.key, location.state?.refresh]);
 
-  // CLOSE DROPDOWN ON OUTSIDE CLICK OR ESCAPE
+  // MEDIA PREVIEW
+  const openMediaPreview = (file) => {
+    if (!file?.url) {
+      toast.error("Media file URL is not available.");
+      return;
+    }
+
+    setPreviewMedia(file);
+  };
+
+  const closeMediaPreview = () => {
+    setPreviewMedia(null);
+  };
+
+  useEffect(() => {
+    if (!previewMedia) return;
+
+    const handleEscape = (event) => {
+      if (event.key === "Escape") {
+        closeMediaPreview();
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [previewMedia]);
+
+  // CLOSE DROPDOWN
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (
@@ -378,7 +527,23 @@ function TotalNews() {
         newsId: item.databaseId,
         isDraft: item.status === "Draft",
         editMode: false,
-        newsDetails: item.raw,
+
+        // Complete original record
+        newsDetails: {
+          ...item.raw,
+
+          // Ensure media data is passed to the next page.
+          media_files:
+            item.raw?.media_files ||
+            item.raw?.mediaFiles ||
+            item.media,
+        },
+
+        // Normalized attachments for easy rendering.
+        mediaFiles: item.media,
+
+        openMediaOnView: true,
+
         previousPath: `${location.pathname}${location.search}`,
       },
     });
@@ -409,12 +574,13 @@ function TotalNews() {
         isDraft: item.status === "Draft",
         editMode: true,
         newsDetails: item.raw,
+        mediaFiles: item.media,
         previousPath: `${location.pathname}${location.search}`,
       },
     });
   };
 
-  // OPEN THREE DOT MENU OUTSIDE TABLE
+  // THREE DOT MENU
   const handleActionClick = (event, item) => {
     if (openActionId === item.id) {
       setOpenActionId(null);
@@ -457,7 +623,7 @@ function TotalNews() {
         !searchText ||
         item.title.toLowerCase().includes(searchText) ||
         item.id.toLowerCase().includes(searchText) ||
-        item.location.toLowerCase().includes(searchText);
+        String(item.location).toLowerCase().includes(searchText);
 
       const formatMatch =
         format === "All" || item.format === format;
@@ -546,17 +712,12 @@ function TotalNews() {
 
         {/* SUMMARY CARDS */}
         <section className="total-summary-grid">
-
           <div className="total-summary-card summary-blue">
             <span className="summary-icon">📰</span>
             <div className="summary-details">
               <span className="summary-caption">All Records</span>
-              <strong className="summary-number">
-                {counts.total}
-              </strong>
-              <span className="summary-description">
-                Total news stories
-              </span>
+              <strong className="summary-number">{counts.total}</strong>
+              <span className="summary-description">Total news stories</span>
             </div>
           </div>
 
@@ -564,12 +725,8 @@ function TotalNews() {
             <span className="summary-icon">✓</span>
             <div className="summary-details">
               <span className="summary-caption">Published</span>
-              <strong className="summary-number">
-                {counts.published}
-              </strong>
-              <span className="summary-description">
-                Published stories
-              </span>
+              <strong className="summary-number">{counts.published}</strong>
+              <span className="summary-description">Published stories</span>
             </div>
           </div>
 
@@ -577,12 +734,8 @@ function TotalNews() {
             <span className="summary-icon">✓</span>
             <div className="summary-details">
               <span className="summary-caption">Approved</span>
-              <strong className="summary-number">
-                {counts.approved}
-              </strong>
-              <span className="summary-description">
-                Approved stories
-              </span>
+              <strong className="summary-number">{counts.approved}</strong>
+              <span className="summary-description">Approved stories</span>
             </div>
           </div>
 
@@ -590,12 +743,8 @@ function TotalNews() {
             <span className="summary-icon">◷</span>
             <div className="summary-details">
               <span className="summary-caption">Pending</span>
-              <strong className="summary-number">
-                {counts.pending}
-              </strong>
-              <span className="summary-description">
-                Awaiting review
-              </span>
+              <strong className="summary-number">{counts.pending}</strong>
+              <span className="summary-description">Awaiting review</span>
             </div>
           </div>
 
@@ -603,15 +752,10 @@ function TotalNews() {
             <span className="summary-icon">!</span>
             <div className="summary-details">
               <span className="summary-caption">Rejected</span>
-              <strong className="summary-number">
-                {counts.rejected}
-              </strong>
-              <span className="summary-description">
-                Rejected stories
-              </span>
+              <strong className="summary-number">{counts.rejected}</strong>
+              <span className="summary-description">Rejected stories</span>
             </div>
           </div>
-
         </section>
 
         {/* FILTER PANEL */}
@@ -632,7 +776,6 @@ function TotalNews() {
           </div>
 
           <div className="total-filter-grid">
-
             <label className="total-filter-field total-search-field">
               <span>Search News</span>
 
@@ -642,9 +785,7 @@ function TotalNews() {
                 <input
                   type="search"
                   value={search}
-                  onChange={(event) =>
-                    setSearch(event.target.value)
-                  }
+                  onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search headline, ID or location..."
                 />
               </div>
@@ -655,9 +796,7 @@ function TotalNews() {
 
               <select
                 value={format}
-                onChange={(event) =>
-                  setFormat(event.target.value)
-                }
+                onChange={(event) => setFormat(event.target.value)}
               >
                 {formats.map((item) => (
                   <option key={item} value={item}>
@@ -672,9 +811,7 @@ function TotalNews() {
 
               <select
                 value={status}
-                onChange={(event) =>
-                  setStatus(event.target.value)
-                }
+                onChange={(event) => setStatus(event.target.value)}
               >
                 {statuses.map((item) => (
                   <option key={item} value={item}>
@@ -690,12 +827,9 @@ function TotalNews() {
               <input
                 type="date"
                 value={selectedDate}
-                onChange={(event) =>
-                  setSelectedDate(event.target.value)
-                }
+                onChange={(event) => setSelectedDate(event.target.value)}
               />
             </label>
-
           </div>
 
           <div className="total-filter-footer">
@@ -734,7 +868,6 @@ function TotalNews() {
         <section className="total-table-card">
           <div className="total-table-scroll">
             <table className="total-news-table">
-
               <thead>
                 <tr>
                   <th>NEWS ID</th>
@@ -744,9 +877,7 @@ function TotalNews() {
                   <th>CREATED DATE</th>
                   <th>LOCATION</th>
                   <th>STATUS</th>
-                  <th className="total-action-heading">
-                    ACTIONS
-                  </th>
+                  <th className="total-action-heading">ACTIONS</th>
                 </tr>
               </thead>
 
@@ -754,9 +885,7 @@ function TotalNews() {
                 {loading ? (
                   <tr>
                     <td colSpan={8} className="total-empty-state">
-                      <strong>
-                        Loading news from database...
-                      </strong>
+                      <strong>Loading news from database...</strong>
                     </td>
                   </tr>
                 ) : filteredNews.length === 0 ? (
@@ -779,10 +908,7 @@ function TotalNews() {
                       </p>
 
                       {news.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={resetFilters}
-                        >
+                        <button type="button" onClick={resetFilters}>
                           Clear Filters
                         </button>
                       )}
@@ -791,25 +917,42 @@ function TotalNews() {
                 ) : (
                   filteredNews.map((item) => (
                     <tr key={item.id}>
-
                       {/* NEWS ID */}
                       <td>
                         <span className="total-news-id">
-                          {String(item.id).padStart(3, )}
+                          {String(item.id).padStart(3, "0")}
                         </span>
                       </td>
 
-                      {/* THUMBNAIL COLUMN */}
+                      {/* THUMBNAIL: ONLY FIRST IMAGE */}
                       <td>
-                        <div className="total-news-thumbnail">
+                        <div className="total-media-cell">
                           {item.thumbnail ? (
-                            <img
-                              src={item.thumbnail}
-                              alt={item.title}
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
-                              }}
-                            />
+                            <button
+                              type="button"
+                              className="total-media-image-button"
+                              title="Preview thumbnail"
+                              onClick={() =>
+                                openMediaPreview(
+                                  item.media.find(
+                                    (file) => file.category === "images"
+                                  ) || {
+                                    name: item.title,
+                                    url: item.thumbnail,
+                                    category: "images",
+                                    mimeType: "image",
+                                  }
+                                )
+                              }
+                            >
+                              <img
+                                src={item.thumbnail}
+                                alt={item.title}
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+                                }}
+                              />
+                            </button>
                           ) : (
                             <span className="thumbnail-placeholder">
                               📰
@@ -818,11 +961,35 @@ function TotalNews() {
                         </div>
                       </td>
 
-                      {/* NEWS HEADLINE */}
+                      {/* NEWS SLUG + ALL ATTACHMENTS */}
                       <td>
                         <div className="total-headline-text">
                           <strong>{item.title}</strong>
                           <span>News Story</span>
+
+                          {item.media.length > 0 && (
+                            <div className="total-attachment-list">
+                              {item.media.map((file) => (
+                                <button
+                                  type="button"
+                                  key={file.id}
+                                  className="total-attachment-button"
+                                  title={`Preview ${file.name}`}
+                                  onClick={() => openMediaPreview(file)}
+                                >
+                                  {file.category === "images"
+                                    ? "🖼️"
+                                    : file.category === "video"
+                                      ? "🎬"
+                                      : file.category === "audio"
+                                        ? "🎵"
+                                        : "📄"}
+
+                                  <span>{file.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </td>
 
@@ -860,7 +1027,7 @@ function TotalNews() {
                         </span>
                       </td>
 
-                      {/* THREE DOT ACTION */}
+                      {/* ACTIONS */}
                       <td>
                         <div className="total-action-menu-wrapper">
                           <button
@@ -877,7 +1044,6 @@ function TotalNews() {
                           </button>
                         </div>
                       </td>
-
                     </tr>
                   ))
                 )}
@@ -893,7 +1059,7 @@ function TotalNews() {
           </div>
         </section>
 
-        {/* DROPDOWN OUTSIDE TABLE */}
+        {/* ACTION DROPDOWN */}
         {openActionId && selectedNews && (
           <div
             ref={menuRef}
@@ -931,6 +1097,103 @@ function TotalNews() {
           </div>
         )}
 
+        {/* MEDIA PREVIEW MODAL */}
+        {previewMedia && (
+          <div
+            className="total-media-preview-overlay"
+            onClick={closeMediaPreview}
+          >
+            <div
+              className="total-media-preview-modal"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="total-media-preview-header">
+                <div>
+                  <strong>{previewMedia.name}</strong>
+                  <span>
+                    {previewMedia.label || previewMedia.category}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closeMediaPreview}
+                  aria-label="Close preview"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="total-media-preview-content">
+                {previewMedia.category === "images" ||
+                (previewMedia.mimeType || "").startsWith("image/") ? (
+                  <img
+                    src={previewMedia.url}
+                    alt={previewMedia.name || "Uploaded image"}
+                  />
+                ) : previewMedia.category === "video" ||
+                  (previewMedia.mimeType || "").startsWith("video/") ? (
+                  <video controls autoPlay>
+                    <source
+                      src={previewMedia.url}
+                      type={previewMedia.mimeType || undefined}
+                    />
+                    Your browser does not support video playback.
+                  </video>
+                ) : previewMedia.category === "audio" ||
+                  (previewMedia.mimeType || "").startsWith("audio/") ? (
+                  <audio controls autoPlay>
+                    <source
+                      src={previewMedia.url}
+                      type={previewMedia.mimeType || undefined}
+                    />
+                    Your browser does not support audio playback.
+                  </audio>
+                ) : previewMedia.mimeType === "application/pdf" ||
+                  (previewMedia.name || "").toLowerCase().endsWith(".pdf") ? (
+                  <iframe
+                    src={previewMedia.url}
+                    title={previewMedia.name || "PDF preview"}
+                    className="total-media-pdf"
+                  />
+                ) : (
+                  <div className="total-media-document">
+                    <span>📄</span>
+                    <strong>{previewMedia.name}</strong>
+                    <p>
+                      Preview is not available for this file type.
+                    </p>
+                    <a
+                      href={previewMedia.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open Document
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <div className="total-media-preview-footer">
+                <a
+                  href={previewMedia.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download={previewMedia.name}
+                >
+                  Download File
+                </a>
+
+                <button
+                  type="button"
+                  onClick={closeMediaPreview}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );

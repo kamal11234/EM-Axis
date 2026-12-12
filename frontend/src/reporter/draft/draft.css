@@ -8,7 +8,7 @@
   padding: 24px 26px 30px;
   background: #f5f7fc;
   color: #172554;
- font-family: "Segoe UI", Arial, sans-serif; 
+ font-family: "Segoe UI", Arial, sans-serif;
   box-sizing: border-box;
   overflow-x: hidden;
 }
@@ -45,8 +45,8 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 48px;
-  width: 48px;
-  height: 48px;
+  width: 58px;
+  height: 58px;
   border-radius: 14px;
   background: #e8efff;
   color: #2458bd;
@@ -124,7 +124,7 @@
 .draft-search input::placeholder {
   color: #94a3b8;
   opacity: 1;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 400;
 }
@@ -201,7 +201,7 @@
   outline: none;
   background-color: #ffffff;
   color: #334155;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 400;
   line-height: normal;
@@ -441,6 +441,11 @@
 
 .draft-table-scroll::-webkit-scrollbar {
   height: 7px;
+
+
+
+
+  
 }
 
 .draft-table-scroll::-webkit-scrollbar-track {
@@ -486,7 +491,7 @@
   padding: 15px 14px;
   border-bottom: 1px solid #edf1f6;
   color: #334155;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 500;
   line-height: 1.5;
