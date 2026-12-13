@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -67,15 +68,19 @@ function getNewsId(id) {
 function normalizeStatus(value) {
   const status = String(value || "").trim().toLowerCase();
 
-  if (status === "pending" || status === "pending review") {
+  if (
+    status === "pending" ||
+    status === "pending review" ||
+    status === "under review" ||
+    status === "in review"
+  ) {
     return "Pending";
   }
 
-  if (status === "under review" || status === "in review") {
-    return "Pending";
-  }
-
-  if (status === "correction_required") {
+  if (
+    status === "correction_required" ||
+    status === "correction required"
+  ) {
     return "Correction Required";
   }
 
@@ -83,15 +88,17 @@ function normalizeStatus(value) {
   if (status === "published") return "Published";
   if (status === "rejected") return "Rejected";
 
-  if (status === "correction required") {
-    return "Correction Required";
-  }
-
   return value || "Unknown";
 }
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
+async function fetchJSON(url, token = "") {
+  const response = await fetch(url, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+
   const data = await response.json().catch(() => null);
 
   if (!response.ok || !data || data.success === false) {
@@ -115,6 +122,11 @@ function ReporterProfile() {
     selectedReporter?.reporterId;
 
   const [reporter, setReporter] = useState(selectedReporter);
+  const [profileImage, setProfileImage] = useState(
+    selectedReporter?.profile_image ||
+    selectedReporter?.profileImage ||
+    ""
+  );
 
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
@@ -133,6 +145,18 @@ function ReporterProfile() {
   const [date, setDate] = useState("All Dates");
   const [sort, setSort] = useState("Newest First");
   const [selectedNews, setSelectedNews] = useState(null);
+
+  const loggedInUser = useMemo(() => {
+    try {
+      return JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const token = loggedInUser?.token || "";
 
   // =====================================
   // LOAD ACTUAL REPORTER PROFILE
@@ -158,7 +182,8 @@ function ReporterProfile() {
 
       try {
         const data = await fetchJSON(
-          `${API_URL}/users/${encodeURIComponent(reporterId)}`
+          `${API_URL}/users/${encodeURIComponent(reporterId)}`,
+          token
         );
 
         const user = data.user || data.reporter;
@@ -173,6 +198,14 @@ function ReporterProfile() {
             ...user,
             id: user.id ?? reporterId,
           });
+
+          setProfileImage(
+            user.profile_image ||
+            user.profileImage ||
+            selectedReporter?.profile_image ||
+            selectedReporter?.profileImage ||
+            ""
+          );
         }
       } catch (error) {
         if (!cancelled) {
@@ -194,7 +227,7 @@ function ReporterProfile() {
     return () => {
       cancelled = true;
     };
-  }, [reporterId]);
+  }, [reporterId, token]);
 
   // =====================================
   // LOAD ACTUAL NEWS AND NOTIFICATIONS
@@ -217,14 +250,15 @@ function ReporterProfile() {
       setActivityError("");
 
       const newsRequest = fetchJSON(
-        `${API_URL}/news/reporter/${encodeURIComponent(reporterId)}`
+        `${API_URL}/news/reporter/${encodeURIComponent(reporterId)}`,
+        token
       );
 
       const activityRequest = fetchJSON(
-        `${API_URL}/notifications/reporter/${encodeURIComponent(reporterId)}`
+        `${API_URL}/notifications/reporter/${encodeURIComponent(reporterId)}`,
+        token
       );
 
-      // Load news independently of notification results.
       try {
         const data = await newsRequest;
 
@@ -256,7 +290,6 @@ function ReporterProfile() {
         }
       }
 
-      // Load reporter notifications.
       try {
         const data = await activityRequest;
 
@@ -296,7 +329,7 @@ function ReporterProfile() {
     return () => {
       cancelled = true;
     };
-  }, [reporterId]);
+  }, [reporterId, token]);
 
   // =====================================
   // REPORTER DETAILS
@@ -369,7 +402,7 @@ function ReporterProfile() {
   }, [newsData]);
 
   // =====================================
-  // FILTER OPTIONS FROM ACTUAL NEWS
+  // FILTER OPTIONS
   // =====================================
   const availableFormats = useMemo(() => {
     return [
@@ -382,7 +415,7 @@ function ReporterProfile() {
   }, [newsData]);
 
   // =====================================
-  // SEARCH, FILTER AND SORT REAL NEWS
+  // SEARCH, FILTER AND SORT
   // =====================================
   const filteredNews = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -493,12 +526,21 @@ function ReporterProfile() {
 
   return (
     <main className="reporterprofile-page">
+
       {/* REPORTER PROFILE BANNER */}
       <section className="reporterprofile-profile-card">
         <div className="reporterprofile-banner-glow" />
 
         <div className="reporterprofile-avatar">
-          <span>{getReporterInitials(reporterName)}</span>
+          {profileImage ? (
+            <img
+              src={profileImage}
+              alt={`${reporterName} profile`}
+              onError={() => setProfileImage("")}
+            />
+          ) : (
+            <span>{getReporterInitials(reporterName)}</span>
+          )}
 
           <i
             className="reporterprofile-avatar-online"
@@ -823,7 +865,7 @@ function ReporterProfile() {
           </div>
         </div>
 
-        {/* ACTUAL NOTIFICATIONS AS ACTIVITY TIMELINE */}
+        {/* ACTIVITY TIMELINE */}
         <aside className="reporterprofile-timeline-card">
           <div className="reporterprofile-section-heading">
             <div>
@@ -879,7 +921,7 @@ function ReporterProfile() {
         </aside>
       </section>
 
-      {/* ACTUAL NEWS DETAILS MODAL */}
+      {/* NEWS DETAILS MODAL */}
       {selectedNews && (
         <div
           className="reporterprofile-modal-overlay"

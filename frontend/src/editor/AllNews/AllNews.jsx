@@ -40,7 +40,14 @@ const mapNews = (item) => ({
   slug: item.news_slug || item.title || "Untitled News",
   reporter: item.reporter_name || "Unknown Reporter",
   reporterId: item.reporter_id,
-  format: item.format || "—",
+  format: item.news_format || item.format || "—",
+  thumbnail:
+    item.thumbnail ||
+    item.thumbnail_url ||
+    item.featured_image ||
+    item.image_url ||
+    item.image ||
+    "",
   submitted: formatDate(item.created_at),
   updated: formatDate(item.updated_at),
   status: item.status || "Pending",
@@ -64,7 +71,6 @@ function AllNews() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Fetch actual news records from the backend.
   const refreshNews = async () => {
     setLoading(true);
     setError("");
@@ -81,6 +87,7 @@ function AllNews() {
 
       setNews(records.map(mapNews));
       setSelectedNews([]);
+      setMenuNewsId(null);
       setPage(1);
     } catch (err) {
       const message =
@@ -112,7 +119,8 @@ function AllNews() {
           item.slug.toLowerCase().includes(term) ||
           item.reporter.toLowerCase().includes(term) ||
           item.format.toLowerCase().includes(term) ||
-          String(item.location || "").toLowerCase().includes(term)
+          String(item.location || "").toLowerCase().includes(term) ||
+          String(item.id).includes(term)
       );
     }
 
@@ -259,11 +267,11 @@ function AllNews() {
     );
   };
 
-  const handleReview = (item) => {
+  const handleView = (item) => {
     setMenuNewsId(null);
 
     navigate("/editor/news-review", {
-      state: { news: item },
+      state: { news: item, mode: "view" },
     });
   };
 
@@ -283,6 +291,8 @@ function AllNews() {
 
   return (
     <main className="all-news-page">
+
+      {/* Main Heading */}
       <section className="all-news-heading">
         <div className="all-news-heading-left">
           <div className="all-news-main-icon">▤</div>
@@ -294,25 +304,9 @@ function AllNews() {
             </p>
           </div>
         </div>
-
-        <div className="all-news-heading-actions">
-          <div className="all-news-total-box">
-            <span>Total News</span>
-            <strong>{news.length}</strong>
-          </div>
-
-          <button
-            className="all-news-refresh"
-            type="button"
-            title="Refresh news"
-            onClick={refreshNews}
-            disabled={loading}
-          >
-            ↻
-          </button>
-        </div>
       </section>
 
+      {/* Status Cards */}
       <section className="all-news-stat-grid">
         {STATUS_CARDS.map((card) => (
           <button
@@ -331,13 +325,14 @@ function AllNews() {
         ))}
       </section>
 
+      {/* Filters */}
       <section className="all-news-filter-panel">
         <label className="all-news-search">
           <span>⌕</span>
 
           <input
             type="search"
-            placeholder="Search by news slug, reporter, format or location..."
+            placeholder="Search by news ID, slug, reporter, format or location..."
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
@@ -349,7 +344,6 @@ function AllNews() {
         <div className="all-news-filter-grid">
           <label>
             <span>Status</span>
-
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
@@ -365,7 +359,6 @@ function AllNews() {
 
           <label>
             <span>Reporter</span>
-
             <select
               value={reporterFilter}
               onChange={(event) => setReporterFilter(event.target.value)}
@@ -384,7 +377,6 @@ function AllNews() {
 
           <label>
             <span>News Format</span>
-
             <select
               value={formatFilter}
               onChange={(event) => setFormatFilter(event.target.value)}
@@ -392,6 +384,7 @@ function AllNews() {
               <option value="All Formats">All Formats</option>
 
               {[...new Set(news.map((item) => item.format))]
+                .filter((format) => format !== "—")
                 .sort()
                 .map((format) => (
                   <option key={format} value={format}>
@@ -403,7 +396,6 @@ function AllNews() {
 
           <label>
             <span>Submission Date</span>
-
             <select
               value={dateFilter}
               onChange={(event) => setDateFilter(event.target.value)}
@@ -416,7 +408,6 @@ function AllNews() {
 
           <label>
             <span>Sort By</span>
-
             <select
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value)}
@@ -447,6 +438,7 @@ function AllNews() {
         </div>
       </section>
 
+      {/* News Table */}
       <section className="all-news-table-panel">
         <div className="all-news-table-heading">
           <div className="all-news-table-title">
@@ -488,19 +480,9 @@ function AllNews() {
           <table className="all-news-table">
             <thead>
               <tr>
-                <th className="all-news-checkbox-cell">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all visible news"
-                    checked={
-                      visibleNews.length > 0 &&
-                      visibleNews.every((item) =>
-                        selectedNews.includes(item.id)
-                      )
-                    }
-                    onChange={toggleAll}
-                  />
-                </th>
+                
+                <th>News ID</th>
+                <th>Thumbnail</th>
                 <th>News Slug</th>
                 <th>Reporter</th>
                 <th>News Format</th>
@@ -508,20 +490,19 @@ function AllNews() {
                 <th>Last Updated</th>
                 <th>Status</th>
                 <th>Action</th>
-                <th aria-label="More options" />
               </tr>
             </thead>
 
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="9" className="all-news-empty">
+                  <td colSpan="10" className="all-news-empty">
                     Loading news from database...
                   </td>
                 </tr>
               ) : !error && visibleNews.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="all-news-empty">
+                  <td colSpan="10" className="all-news-empty">
                     {news.length === 0
                       ? "No news has been submitted yet."
                       : "No news found. Try changing the filters."}
@@ -530,19 +511,34 @@ function AllNews() {
               ) : (
                 visibleNews.map((item) => (
                   <tr key={item.id}>
-                    <td className="all-news-checkbox-cell">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${item.slug}`}
-                        checked={selectedNews.includes(item.id)}
-                        onChange={() => toggleSelection(item.id)}
-                      />
+                
+                    <td>{item.id}</td>
+
+                    <td>
+                      {item.thumbnail ? (
+                        <img
+                          src={item.thumbnail}
+                          alt={item.slug}
+                          className="all-news-thumbnail"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <div className="all-news-thumbnail-placeholder">
+                          No Image
+                        </div>
+                      )}
                     </td>
 
                     <td className="all-news-slug">{item.slug}</td>
+
                     <td>{item.reporter}</td>
+
                     <td>{item.format}</td>
+
                     <td>{item.submitted}</td>
+
                     <td>{item.updated}</td>
 
                     <td>
@@ -555,31 +551,12 @@ function AllNews() {
                       </span>
                     </td>
 
-                    <td>
-                      <button
-                        type="button"
-                        className={
-                          ["Pending", "Correction Required"].includes(
-                            item.status
-                          )
-                            ? "all-news-review-btn"
-                            : "all-news-details-btn"
-                        }
-                        onClick={() => handleReview(item)}
-                      >
-                        {["Pending", "Correction Required"].includes(
-                          item.status
-                        )
-                          ? "Review News"
-                          : "View Details"}
-                      </button>
-                    </td>
-
                     <td className="all-news-more-cell">
                       <button
                         type="button"
                         className="all-news-more-btn"
                         aria-label={`More options for ${item.slug}`}
+                        aria-expanded={menuNewsId === item.id}
                         onClick={() =>
                           setMenuNewsId((current) =>
                             current === item.id ? null : item.id
@@ -593,16 +570,9 @@ function AllNews() {
                         <div className="all-news-row-menu">
                           <button
                             type="button"
-                            onClick={() => handleReview(item)}
+                            onClick={() => handleView(item)}
                           >
-                            View details
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleReview(item)}
-                          >
-                            Review News
+                            <span>👁</span> View
                           </button>
                         </div>
                       )}
@@ -614,6 +584,7 @@ function AllNews() {
           </table>
         </div>
 
+        {/* Table Footer */}
         <div className="all-news-table-footer">
           <label className="all-news-rows-select">
             <span>Rows per page:</span>

@@ -36,7 +36,7 @@ import EditorLayout from "./layout/EditorLayout/EditorLayout";
 import HeadLayout from "./layout/HeadLayout/HeadLayout";
 
 // Editor pages
-import EditorDashboard from "./editor/dashboard/dashboard.jsx";
+import EditorDashboard from "./editor/EditorDashboard/EditorDashboard.jsx";
 import AllNews from "./editor/AllNews/AllNews.jsx";
 import AllReporter from "./editor/AllReporter/AllReporter";
 import ReporterProfile from "./editor/ReporterProfile/ReporterProfile";

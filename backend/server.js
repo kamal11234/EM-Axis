@@ -177,23 +177,23 @@ const upload = multer({
   },
 });
 
-const uploadNewsMedia = (req, res, next) => {
-  upload.fields([
-    { name: "audio", maxCount: 10 },
-    { name: "video", maxCount: 5 },
-    { name: "images", maxCount: 10 },
-    { name: "documents", maxCount: 10 },
-  ])(req, res, (error) => {
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || "Media upload failed.",
-      });
-    }
+  const uploadNewsMedia = (req, res, next) => {
+    upload.fields([
+      { name: "audio", maxCount: 10 },
+      { name: "video", maxCount: 5 },
+      { name: "images", maxCount: 10 },
+      { name: "documents", maxCount: 10 },
+    ])(req, res, (error) => {
+      if (error) {
+        return res.status(400).json({
+          success: false,
+          message: error.message || "Media upload failed.",
+        });
+      }
 
-    next();
-  });
-};
+      next();
+    });
+  };
 
 // Make uploaded files accessible through URLs
 app.use("/uploads", express.static(uploadRoot));
@@ -2616,15 +2616,16 @@ app.delete(
 app.get(
   "/api/reporters",
   authenticateToken,
-  authorizeRoles("channel_head"),
+  authorizeRoles("channel_head", "editor"),
   async (req, res) => {
     try {
       const result = await pool.query(`
-        SELECT
+       SELECT
           u.id,
           u.full_name AS name,
           u.email,
           u.mobile,
+          u.profile_image,
           u.joining_date,
           COALESCE(u.account_status, 'Inactive') AS status,
 
@@ -2647,21 +2648,17 @@ app.get(
           )::int AS published
 
         FROM public.users u
-
-        LEFT JOIN public.news n
-          ON n.reporter_id = u.id
-
+        LEFT JOIN public.news n ON n.reporter_id = u.id
         WHERE LOWER(u.role) = 'reporter'
           AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
-
         GROUP BY
           u.id,
           u.full_name,
           u.email,
           u.mobile,
+          u.profile_image,
           u.joining_date,
           u.account_status
-
         ORDER BY u.id ASC
       `);
 
@@ -2691,7 +2688,6 @@ app.get(
     }
   }
 );
-
 // =====================================
 // CHANNEL HEAD - GET SINGLE REPORTER PROFILE
 // =====================================
@@ -3743,41 +3739,36 @@ app.get("/api/channel-head/reports-analytics", async (req, res) => {
     // 6. RECENT EDITOR ACTIVITY
     // -------------------------------------
     const activityResult = await pool.query(
-      `
-      SELECT
-        nr.id,
-        nr.status,
-        n.news_slug,
-        nr.reviewed_at,
-        u.full_name AS editor_name
+  `
+  SELECT
+    TO_CHAR(days.day, 'Dy') AS date,
 
-      FROM public.news_reviews nr
+    COUNT(n.id) FILTER (
+      WHERE n.status = 'Pending'
+    )::int AS submitted,
 
-      JOIN public.news n
-        ON n.id = nr.news_id
+    COUNT(n.id) FILTER (
+      WHERE n.status = 'Approved'
+    )::int AS approved,
 
-      JOIN public.users u
-        ON u.id = nr.editor_id
+    COUNT(n.id) FILTER (
+      WHERE n.status = 'Published'
+    )::int AS published
 
-      WHERE
-        ($1::date IS NULL OR nr.reviewed_at >= $1::date)
+  FROM generate_series(
+    CURRENT_DATE - INTERVAL '6 days',
+    CURRENT_DATE,
+    INTERVAL '1 day'
+  ) AS days(day)
 
-        AND (
-          $2::date IS NULL
-          OR nr.reviewed_at < ($2::date + INTERVAL '1 day')
-        )
+  LEFT JOIN public.news n
+    ON n.created_at >= days.day
+    AND n.created_at < days.day + INTERVAL '1 day'
 
-        AND ($3::text IS NULL OR n.news_format = $3)
-
-        AND ($4::int IS NULL OR n.reporter_id = $4)
-
-        AND ($5::int IS NULL OR nr.editor_id = $5)
-
-      ORDER BY nr.reviewed_at DESC
-      LIMIT 10
-      `,
-      queryParams
-    );
+  GROUP BY days.day
+  ORDER BY days.day
+  `
+);
 
     // -------------------------------------
     // FINAL RESPONSE
@@ -7340,6 +7331,227 @@ cron.schedule("5 0 * * *", async () => {
 });
 
 
+app.get(
+  "/api/editor/dashboard",
+  authenticateToken,
+  authorizeRoles("editor"),
+  async (req, res) => {
+    try {
+      const editorID = req.user.id;
+
+      const editorResult = await pool.query(
+        `SELECT id, full_name
+         FROM public.users
+         WHERE id = $1
+           AND LOWER(role) = 'editor'
+           AND LOWER(COALESCE(account_status, 'Active')) = 'active'`,
+        [editorID]
+      );
+
+      if (!editorResult.rows.length) {
+        return res.status(403).json({
+          success: false,
+          message: "Active editor account not found.",
+        });
+      }
+
+      const allowedPeriods = {
+        "Last 7 Days": "6 days",
+        "Last 30 Days": "29 days",
+        "Last 3 Months": "3 months",
+        "This Year": "1 year",
+      };
+
+      const period = allowedPeriods[req.query.period]
+        ? req.query.period
+        : "Last 30 Days";
+
+      const interval = allowedPeriods[period];
+
+      // 1. DASHBOARD STATISTICS
+      const statsResult = await pool.query(
+        `SELECT
+           COUNT(*)::int AS total_news,
+
+           COUNT(*) FILTER (
+             WHERE status = 'Approved'
+           )::int AS approved,
+
+           COUNT(*) FILTER (
+             WHERE status = 'Pending'
+           )::int AS pending,
+
+           COUNT(*) FILTER (
+             WHERE status = 'Rejected'
+           )::int AS rejected,
+
+           COUNT(*) FILTER (
+             WHERE status = 'Correction Required'
+           )::int AS correction_required
+
+         FROM public.news`
+      );
+
+      // 2. RECENT NEWS SUBMITTED BY REPORTERS
+      // Latest review by this editor is attached if available.
+      const recentNewsResult = await pool.query(
+        `SELECT
+           n.id,
+           n.news_slug,
+           n.news_format,
+           n.location,
+           n.status,
+           n.created_at,
+           n.updated_at,
+           u.full_name AS reporter_name,
+           latest_review.status AS review_status,
+           latest_review.editor_feedback,
+           latest_review.reviewed_at
+
+         FROM public.news n
+
+         LEFT JOIN public.users u
+           ON u.id = n.reporter_id
+
+         LEFT JOIN LATERAL (
+           SELECT
+             nr.status,
+             nr.editor_feedback,
+             nr.reviewed_at
+           FROM public.news_reviews nr
+           WHERE nr.news_id = n.id
+             AND nr.editor_id = $1
+           ORDER BY nr.reviewed_at DESC, nr.id DESC
+           LIMIT 1
+         ) latest_review ON TRUE
+
+         ORDER BY n.created_at DESC
+         LIMIT 10`,
+        [editorID]
+      );
+
+      // 3. STATUS DISTRIBUTION
+      const distributionResult = await pool.query(
+        `SELECT
+           CASE
+             WHEN latest_review.status IS NOT NULL
+               THEN latest_review.status
+             WHEN n.status = 'Pending'
+               THEN 'Submitted'
+             ELSE n.status
+           END AS status,
+
+           COUNT(*)::int AS count
+
+         FROM public.news n
+
+         LEFT JOIN LATERAL (
+           SELECT nr.status
+           FROM public.news_reviews nr
+           WHERE nr.news_id = n.id
+             AND nr.editor_id = $1
+           ORDER BY nr.reviewed_at DESC, nr.id DESC
+           LIMIT 1
+         ) latest_review ON TRUE
+
+         GROUP BY 1
+         ORDER BY 1`,
+        [editorID]
+      );
+
+      // 4. BAR CHART - SUBMISSIONS PER DAY
+      const activityResult = await pool.query(
+        `SELECT
+           TO_CHAR(DATE_TRUNC('day', n.created_at), 'DD Mon') AS date,
+           COUNT(*)::int AS total
+
+         FROM public.news n
+
+         WHERE n.created_at >= CURRENT_DATE - $1::interval
+
+         GROUP BY DATE_TRUNC('day', n.created_at)
+
+         ORDER BY DATE_TRUNC('day', n.created_at)`,
+        [interval]
+      );
+
+      return res.status(200).json({
+        success: true,
+        editor: editorResult.rows[0],
+        stats: statsResult.rows[0],
+        recentNews: recentNewsResult.rows,
+        statusDistribution: distributionResult.rows,
+        activity: activityResult.rows,
+        selectedPeriod: period,
+      });
+
+    } catch (error) {
+      console.error("EDITOR DASHBOARD ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to load editor dashboard.",
+        error: error.message,
+      });
+    }
+  }
+);
+// UPDATE REPORTER PROFILE PHOTO
+app.put(
+  "/api/reporters/:id/photo",
+  authenticateToken,
+  authorizeRoles("reporter"),
+  async (req, res) => {
+    try {
+      const reporterId = Number(req.params.id);
+      const { profile_image } = req.body;
+
+      // Verify logged-in reporter owns this profile
+      if (Number(req.user.id) !== reporterId) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to update this profile.",
+        });
+      }
+
+      if (!profile_image) {
+        return res.status(400).json({
+          success: false,
+          message: "Profile image is required.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET profile_image = $1
+         WHERE id = $2
+           AND LOWER(role) = 'reporter'
+         RETURNING id, full_name, profile_image`,
+        [profile_image, reporterId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Reporter not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Profile photo updated successfully.",
+        reporter: result.rows[0],
+      });
+    } catch (error) {
+      console.error("REPORTER PHOTO UPDATE ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to update profile photo.",
+      });
+    }
+  }
+);
 // =====================================
 // START EM-AXIS SERVER
 // =====================================

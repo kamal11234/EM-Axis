@@ -1,450 +1,347 @@
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { toast } from "react-toastify";
 import "./AllReporter.css";
 
-const API_BASE = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/+$/, "");
+const API_URL = "http://localhost:5000/api/reporters";
 
-const API_URL = `${
-  API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`
-}/reporters`;
+const getUser = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
+  } catch {
+    return {};
+  }
+};
 
-export default function AllReporter() {
-  const navigate = useNavigate();
+const formatDate = (date) => {
+  if (!date) return "—";
 
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) return "—";
+
+  return parsedDate.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const getStatus = (status) => {
+  return String(status || "Inactive").toLowerCase() === "active"
+    ? "Active"
+    : "Inactive";
+};
+
+function AllReporter() {
   const [reporters, setReporters] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [sortBy, setSortBy] = useState("id-asc");
+  const [status, setStatus] = useState("All Status");
+  const [sortBy, setSortBy] = useState("Newest First");
 
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const [appliedStatus, setAppliedStatus] = useState("All");
-  const [appliedSort, setAppliedSort] = useState("id-asc");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState("All");
 
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(10);
-  const [selected, setSelected] = useState([]);
+  const [selectedReporter, setSelectedReporter] = useState(null);
+  const [openMenu, setOpenMenu] = useState(null);
 
-  // FETCH REPORTERS FROM DATABASE
-  const fetchReporters = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+  const user = getUser();
+  const token = user?.token;
 
-    setError("");
-
+  // FETCH REPORTERS
+  const fetchReporters = useCallback(async () => {
     try {
-      const response = await fetch(API_URL);
+      setLoading(true);
 
-      // Handle invalid/non-JSON server responses safely
-      let data;
-
-      try {
-        data = await response.json();
-      } catch {
-        throw new Error(
-          "Invalid server response. Please check your backend API."
-        );
-      }
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to load reporters.");
-      }
-
-      const actualReporters = (data.reporters || []).map((reporter) => {
-        const numericId = Number(reporter.id);
-
-        return {
-          ...reporter,
-          id: numericId,
-          reporterCode:
-            String(reporter.reporterCode || "").trim() ||
-            `REP-${String(numericId).padStart(3, "0")}`,
-          name: String(reporter.name || "Unnamed Reporter"),
-          email: String(reporter.email || ""),
-          total: Number(reporter.total) || 0,
-          pending: Number(reporter.pending) || 0,
-          approved: Number(reporter.approved) || 0,
-          rejected: Number(reporter.rejected) || 0,
-          published: Number(reporter.published) || 0,
-          status: String(reporter.status || "Active"),
-        };
+      const response = await fetch(API_URL, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
 
-      setReporters(actualReporters);
+      const result = await response.json();
 
-      setSelected((previous) =>
-        previous.filter((id) =>
-          actualReporters.some((reporter) => reporter.id === id)
-        )
-      );
-
-      if (isRefresh) {
-        toast.success("Reporter list refreshed successfully.");
+      if (!response.ok) {
+        throw new Error(result.message || "Unable to fetch reporters");
       }
-    } catch (err) {
-      console.error("FETCH REPORTERS ERROR:", err);
 
-      const message =
-        err.message === "Failed to fetch"
-          ? "Backend connection failed. Check whether the server is running."
-          : err.message ||
-            "Could not connect to the backend. Please check your server.";
+      const data = Array.isArray(result)
+        ? result
+        : Array.isArray(result.reporters)
+        ? result.reporters
+        : Array.isArray(result.users)
+        ? result.users
+        : Array.isArray(result.data)
+        ? result.data
+        : [];
 
-      setError(message);
-      toast.error(message);
+      const reporterList = data.filter(
+        (item) =>
+          !item.role ||
+          String(item.role).toLowerCase() === "reporter"
+      );
+      console.log("REPORTER DATA:", reporterList);
+console.log(
+  "FULL REPORTER DATA:",
+  JSON.stringify(reporterList, null, 2)
+);
+      setReporters(reporterList);
+      setCurrentPage(1);
+    } catch (error) {
+      console.error("Fetch reporters error:", error);
+      toast.error(error.message || "Unable to load reporters");
+      setReporters([]);
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     fetchReporters();
   }, [fetchReporters]);
 
-  // DATABASE STATISTICS
+  // SEARCH, FILTER AND SORT
+  const filteredReporters = useMemo(() => {
+    let data = [...reporters];
+
+    if (search.trim()) {
+      const query = search.toLowerCase().trim();
+
+      data = data.filter((reporter) => {
+        const name = reporter.full_name || reporter.name || "";
+        const email = reporter.email || "";
+        const mobile = reporter.mobile || "";
+        const id = String(reporter.id || "");
+
+        return (
+          String(name).toLowerCase().includes(query) ||
+          String(email).toLowerCase().includes(query) ||
+          String(mobile).toLowerCase().includes(query) ||
+          id.toLowerCase().includes(query)
+        );
+      });
+    }
+
+    if (status !== "All Status") {
+      data = data.filter(
+        (reporter) =>
+          getStatus(reporter.account_status ?? reporter.status) === status
+      );
+    }
+
+    data.sort((a, b) => {
+      const dateA = new Date(
+        a.joining_date || a.created_at || 0
+      ).getTime();
+
+      const dateB = new Date(
+        b.joining_date || b.created_at || 0
+      ).getTime();
+
+      return sortBy === "Oldest First"
+        ? dateA - dateB
+        : dateB - dateA;
+    });
+
+    return data;
+  }, [reporters, search, status, sortBy]);
+
+  // STATISTICS
   const totalReporters = reporters.length;
 
   const activeReporters = reporters.filter(
-    (reporter) => reporter.status.toLowerCase() === "active"
+    (reporter) =>
+      getStatus(reporter.account_status ?? reporter.status) === "Active"
   ).length;
 
-  const totalNews = reporters.reduce(
-    (sum, reporter) => sum + reporter.total,
+  const inactiveReporters = totalReporters - activeReporters;
+
+  const totalNewsSubmitted = reporters.reduce(
+    (total, reporter) => {
+      return (
+        total +
+        Number(
+          reporter.total ??
+            reporter.total_submitted ??
+            reporter.total_news ??
+            reporter.news_count ??
+            0
+        )
+      );
+    },
     0
   );
-
-  const totalPending = reporters.reduce(
-    (sum, reporter) => sum + reporter.pending,
-    0
-  );
-
-  // SEARCH, FILTER AND SORT
-  const filtered = useMemo(() => {
-    const term = appliedSearch.trim().toLowerCase();
-
-    const result = reporters.filter((reporter) => {
-      const matchesSearch =
-        reporter.name.toLowerCase().includes(term) ||
-        reporter.reporterCode.toLowerCase().includes(term) ||
-        reporter.email.toLowerCase().includes(term);
-
-      const matchesStatus =
-        appliedStatus === "All" ||
-        reporter.status.toLowerCase() === appliedStatus.toLowerCase();
-
-      return matchesSearch && matchesStatus;
-    });
-
-    return [...result].sort((a, b) => {
-      switch (appliedSort) {
-        case "id-asc":
-          return a.id - b.id;
-
-        case "id-desc":
-          return b.id - a.id;
-
-        case "name-desc":
-          return b.name.localeCompare(a.name);
-
-        case "news-high":
-          return b.total - a.total;
-
-        case "news-low":
-          return a.total - b.total;
-
-        default:
-          return a.name.localeCompare(b.name);
-      }
-    });
-  }, [reporters, appliedSearch, appliedStatus, appliedSort]);
 
   // PAGINATION
-  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-  const currentPage = Math.min(page, totalPages);
+  const totalPages =
+    rowsPerPage === "All"
+      ? 1
+      : Math.max(
+          1,
+          Math.ceil(filteredReporters.length / Number(rowsPerPage))
+        );
 
-  const visibleReporters = filtered.slice(
-    (currentPage - 1) * perPage,
-    currentPage * perPage
-  );
+  const startIndex =
+    rowsPerPage === "All"
+      ? 0
+      : (currentPage - 1) * Number(rowsPerPage);
 
-  // APPLY FILTERS
-  const applyFilters = () => {
-    setAppliedSearch(search.trim());
-    setAppliedStatus(statusFilter);
-    setAppliedSort(sortBy);
-    setPage(1);
-    setSelected([]);
-
-    toast.success("Reporter filters applied successfully.");
-  };
+  const visibleReporters =
+    rowsPerPage === "All"
+      ? filteredReporters
+      : filteredReporters.slice(
+          startIndex,
+          startIndex + Number(rowsPerPage)
+        );
 
   // RESET FILTERS
   const resetFilters = () => {
     setSearch("");
-    setStatusFilter("All");
-    setSortBy("id-asc");
-
-    setAppliedSearch("");
-    setAppliedStatus("All");
-    setAppliedSort("id-asc");
-
-    setPage(1);
-    setSelected([]);
-
-    toast.info("Reporter filters have been reset.");
+    setStatus("All Status");
+    setSortBy("Newest First");
+    setCurrentPage(1);
   };
 
-  // SELECT / DESELECT REPORTER
-  const toggleReporter = (id) => {
-    setSelected((previous) =>
-      previous.includes(id)
-        ? previous.filter((item) => item !== id)
-        : [...previous, id]
-    );
-  };
-
-  const toggleAll = (checked) => {
-    if (checked) {
-      setSelected((previous) => [
-        ...new Set([
-          ...previous,
-          ...visibleReporters.map((reporter) => reporter.id),
-        ]),
-      ]);
-    } else {
-      setSelected((previous) =>
-        previous.filter(
-          (id) => !visibleReporters.some((reporter) => reporter.id === id)
-        )
-      );
-    }
-  };
-
-  // REPORTER INITIALS
+  // PROFILE INITIALS
   const getInitials = (name) => {
-    return String(name || "UR")
-      .trim()
-      .split(/\s+/)
+    return (name || "R")
+      .split(" ")
+      .filter(Boolean)
       .slice(0, 2)
-      .map((part) => part.charAt(0).toUpperCase())
-      .join("");
-  };
-
-  // OPEN REPORTER PROFILE
-  const openReporterProfile = (reporter) => {
-    navigate("/editor/reporter-profile", {
-      state: {
-        reporter: {
-          ...reporter,
-          reporterId: reporter.id,
-        },
-      },
-    });
+      .map((word) => word[0])
+      .join("")
+      .toUpperCase();
   };
 
   return (
-    <main className="reporters-page">
-      {/* PAGE BANNER */}
-      <section className="reporters-banner">
-        <div className="banner-icon">♟</div>
+    <div className="all-reporters-page">
 
-        <div className="banner-text">
+      {/* PAGE HEADER */}
+      <div className="reporters-page-header">
+        <div className="reporters-heading-text">
           <h1>All Reporters</h1>
           <p>
-            Manage registered reporters and track their news submissions.
+            View all registered reporters and their account details.
           </p>
         </div>
 
-        <button
-          type="button"
-          className="refresh-button"
-          onClick={() => fetchReporters(true)}
-          disabled={loading || refreshing}
-        >
-          {refreshing ? "⟳ Refreshing..." : "⟳ Refresh"}
-        </button>
-      </section>
+        
+      </div>
 
-      {/* DATABASE STATISTICS */}
-      <section className="reporter-stats">
-        <article className="stat-card blue">
-          <div className="stat-icon blue-icon">♟</div>
-          <div>
-            <p>Total Reporters</p>
-            <h2>{loading ? "—" : totalReporters}</h2>
-          </div>
-          <span className="stat-arrow">›</span>
-        </article>
+      {/* STATISTICS */}
+      <div className="reporters-stats-grid">
 
-        <article className="stat-card green">
-          <div className="stat-icon green-icon">✓</div>
-          <div>
-            <p>Active Reporters</p>
-            <h2>{loading ? "—" : activeReporters}</h2>
-          </div>
-          <span className="stat-arrow">›</span>
-        </article>
-
-        <article className="stat-card purple">
-          <div className="stat-icon purple-icon">▤</div>
-          <div>
-            <p>Total News Submitted</p>
-            <h2>{loading ? "—" : totalNews}</h2>
-          </div>
-          <span className="stat-arrow">›</span>
-        </article>
-
-        <article className="stat-card orange">
-          <div className="stat-icon orange-icon">◷</div>
-          <div>
-            <p>Pending Review</p>
-            <h2>{loading ? "—" : totalPending}</h2>
-          </div>
-          <span className="stat-arrow">›</span>
-        </article>
-      </section>
-
-      {/* SEARCH AND FILTERS */}
-      <section className="filter-panel">
-        <input
-          className="reporter-search"
-          type="text"
-          placeholder="⌕ Search by reporter name, ID, or email..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              applyFilters();
-            }
-          }}
-        />
-
-        <div className="filter-row">
-          <label className="filter-field">
-            <span>Account Status</span>
-
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="All">All</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </label>
-
-          <label className="filter-field sort-field">
-            <span>Sort By</span>
-
-            <select
-              value={sortBy}
-              onChange={(event) => setSortBy(event.target.value)}
-            >
-              <option value="id-asc">Reporter ID A-Z</option>
-              <option value="id-desc">Reporter ID Z-A</option>
-              <option value="name-asc">Name A-Z</option>
-              <option value="name-desc">Name Z-A</option>
-              <option value="news-high">Most News</option>
-              <option value="news-low">Least News</option>
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="apply-button"
-            onClick={applyFilters}
-          >
-            Apply Filters
-          </button>
-
-          <button
-            type="button"
-            className="reset-button"
-            onClick={resetFilters}
-          >
-            Reset Filters
-          </button>
+        <div className="reporter-stat-card total">
+          <div className="reporter-stat-icon total-icon">♙</div>
+          <span className="reporter-stat-label">Total Reporters</span>
+          <strong>{totalReporters}</strong>
+          <p>All registered reporters</p>
         </div>
-      </section>
 
-      {/* REPORTERS TABLE */}
-      <section className="reporters-table-card">
-        <div className="table-heading">
-          <div className="table-heading-title">
-            <h2>All Reporters</h2>
+        <div className="reporter-stat-card active">
+          <div className="reporter-stat-icon active-icon">✓</div>
+          <span className="reporter-stat-label">Active Reporters</span>
+          <strong>{activeReporters}</strong>
+          <p>Currently active accounts</p>
+        </div>
+
+        <div className="reporter-stat-card inactive">
+          <div className="reporter-stat-icon inactive-icon">⊘</div>
+          <span className="reporter-stat-label">Inactive Reporters</span>
+          <strong>{inactiveReporters}</strong>
+          <p>Inactive accounts</p>
+        </div>
+
+        <div className="reporter-stat-card news">
+          <div className="reporter-stat-icon news-icon">▤</div>
+          <span className="reporter-stat-label">Total News Submitted</span>
+          <strong>{totalNewsSubmitted}</strong>
+          <p>Total reporter news count</p>
+        </div>
+
+      </div>
+
+      {/* FILTERS */}
+      <div className="reporters-filter-card">
+
+        <div className="reporters-filter-heading">
+          <div>
+            <h3>Reporters List</h3>
+            <p>Search and view all registered reporters.</p>
           </div>
 
-          <span>
-            {loading
-              ? "Loading records..."
-              : `Showing ${filtered.length} records`}
+          <span className="reporters-result-count">
+            {filteredReporters.length} Reporters
           </span>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            style={{
-              margin: "16px",
-              padding: "12px 16px",
-              borderRadius: "8px",
-              background: "#fff1f2",
-              color: "#be123c",
+        <div className="reporters-filters">
+
+          <div className="reporter-search-box">
+            <span>⌕</span>
+
+            <input
+              type="text"
+              placeholder="Search name, email, mobile or ID..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setCurrentPage(1);
             }}
           >
-            <strong>Unable to load reporters.</strong>
-            <p>{error}</p>
+            <option value="All Status">All Status</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
 
-            <button
-              type="button"
-              className="refresh-button"
-              onClick={() => fetchReporters(true)}
-              disabled={refreshing}
-            >
-              {refreshing ? "Retrying..." : "Try Again"}
-            </button>
-          </div>
-        )}
+          <select
+            value={sortBy}
+            onChange={(e) => {
+              setSortBy(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="Newest First">Newest First</option>
+            <option value="Oldest First">Oldest First</option>
+          </select>
 
-        <div className="table-scroll">
+          <button
+            className="reporters-reset-btn"
+            onClick={resetFilters}
+          >
+            Reset
+          </button>
+
+        </div>
+      </div>
+
+      {/* REPORTERS TABLE */}
+      <div className="reporters-table-card">
+
+        <div className="reporters-table-wrapper">
           <table className="reporters-table">
+
             <thead>
               <tr>
-                <th>
-                  <input
-                    type="checkbox"
-                    aria-label="Select all reporters on this page"
-                    checked={
-                      visibleReporters.length > 0 &&
-                      visibleReporters.every((reporter) =>
-                        selected.includes(reporter.id)
-                      )
-                    }
-                    onChange={(event) => toggleAll(event.target.checked)}
-                    disabled={loading || visibleReporters.length === 0}
-                  />
-                </th>
-
-                <th>Reporter</th>
                 <th>Reporter ID</th>
+                <th>Profile</th>
+                <th>Reporter Name</th>
                 <th>Email</th>
-                <th>Total</th>
-                <th>Pending</th>
-                <th>Approved</th>
-                <th>Rejected</th>
-                <th>Published</th>
-                <th>Status</th>
+                <th>Mobile</th>
+                <th>Account Status</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -452,146 +349,290 @@ export default function AllReporter() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="no-reporters">
-                    Loading reporters from database...
+                  <td colSpan="7" className="reporters-empty-state">
+                    Loading reporters...
                   </td>
                 </tr>
-              ) : error ? (
+              ) : visibleReporters.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="no-reporters">
-                    Reporter data could not be loaded.
+                  <td colSpan="7" className="reporters-empty-state">
+                    No reporters found.
                   </td>
                 </tr>
-              ) : visibleReporters.length > 0 ? (
-                visibleReporters.map((reporter) => (
-                  <tr key={reporter.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${reporter.name}`}
-                        checked={selected.includes(reporter.id)}
-                        onChange={() => toggleReporter(reporter.id)}
-                      />
-                    </td>
-
-                    <td>
-                      <div className="reporter-name-cell">
-                        <span className="reporter-avatar">
-                          {getInitials(reporter.name)}
-                        </span>
-
-                        <strong>{reporter.name}</strong>
-                      </div>
-                    </td>
-
-                    <td>{reporter.reporterCode}</td>
-                    <td>{reporter.email}</td>
-                    <td>{reporter.total}</td>
-                    <td>{reporter.pending}</td>
-                    <td>{reporter.approved}</td>
-                    <td>{reporter.rejected}</td>
-                    <td>{reporter.published}</td>
-
-                    <td>
-                      <span
-                        className={`status-pill ${
-                          reporter.status.toLowerCase() === "active"
-                            ? "status-active"
-                            : "status-inactive"
-                        }`}
-                      >
-                        {reporter.status}
-                      </span>
-                    </td>
-
-                    <td>
-                      <button
-                        type="button"
-                        className="view-profile-button"
-                        onClick={() => openReporterProfile(reporter)}
-                      >
-                        View Profile
-                      </button>
-                    </td>
-                  </tr>
-                ))
               ) : (
-                <tr>
-                  <td colSpan={11} className="no-reporters">
-                    No reporters found. Try changing your filters.
-                  </td>
-                </tr>
+                visibleReporters.map((reporter) => {
+                  const name =
+                    reporter.full_name ||
+                    reporter.name ||
+                    "Unknown Reporter";
+
+                  const profileImage =
+                    reporter.profile_image ||
+                    reporter.profileImage ||
+                    "";
+
+                  const accountStatus = getStatus(
+                    reporter.account_status ?? reporter.status
+                  );
+
+                  return (
+                    <tr key={reporter.id}>
+
+                      <td className="reporter-id-cell">
+                        {reporter.reporterCode ||
+                          `RPT${String(reporter.id).padStart(3, "0")}`}
+                      </td>
+
+                      <td>
+                          <div className="reporter-avatar">
+                            {reporter.profile_image || reporter.profileImage ? (
+                              <img
+                                src={reporter.profile_image || reporter.profileImage}
+                                alt={name}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                  e.currentTarget.nextElementSibling.style.display = "flex";
+                                }}
+                              />
+                            ) : null}
+
+                            <span
+                              style={{
+                                display:
+                                  reporter.profile_image || reporter.profileImage
+                                    ? "none"
+                                    : "flex",
+                              }}
+                            >
+                              {getInitials(name)}
+                            </span>
+                          </div>
+                        </td>
+
+                      <td>
+                        <strong className="reporter-name">{name}</strong>
+                      </td>
+
+                      <td className="reporter-email">
+                        {reporter.email || "—"}
+                      </td>
+
+                      <td>{reporter.mobile || "—"}</td>
+
+                      <td>
+                        <span
+                          className={`reporter-account-status ${accountStatus.toLowerCase()}`}
+                        >
+                          <span className="status-dot"></span>
+                          {accountStatus}
+                        </span>
+                      </td>
+
+                      <td className="reporter-action-cell">
+                        <div className="reporter-action-wrapper">
+
+                          <button
+                            className="reporter-action-btn"
+                            onClick={() =>
+                              setOpenMenu(
+                                openMenu === reporter.id
+                                  ? null
+                                  : reporter.id
+                              )
+                            }
+                            aria-label="Reporter actions"
+                          >
+                            ⋮
+                          </button>
+
+                          {openMenu === reporter.id && (
+                            <div className="reporter-action-menu">
+                              <button
+                                onClick={() => {
+                                  setSelectedReporter(reporter);
+                                  setOpenMenu(null);
+                                }}
+                              >
+                                <span>◉</span>
+                                View Details
+                              </button>
+                            </div>
+                          )}
+
+                        </div>
+                      </td>
+
+                    </tr>
+                  );
+                })
               )}
             </tbody>
+
           </table>
         </div>
 
-        {/* TABLE FOOTER */}
-        <div className="table-footer">
-          <div className="rows-control">
-            <span>Rows per page:</span>
+        {/* PAGINATION */}
+        <div className="reporters-pagination">
+
+          <div className="reporters-rows-select">
+            <span>Rows per page</span>
 
             <select
-              value={perPage}
-              onChange={(event) => {
-                setPerPage(Number(event.target.value));
-                setPage(1);
+              value={rowsPerPage}
+              onChange={(e) => {
+                setRowsPerPage(
+                  e.target.value === "All"
+                    ? "All"
+                    : Number(e.target.value)
+                );
+                setCurrentPage(1);
               }}
             >
+              <option value="All">All</option>
+              <option value={5}>5</option>
               <option value={10}>10</option>
               <option value={20}>20</option>
               <option value={50}>50</option>
             </select>
           </div>
 
-          <span className="page-summary">
-            Showing{" "}
-            {filtered.length > 0 ? (currentPage - 1) * perPage + 1 : 0}
-            {" – "}
-            {Math.min(currentPage * perPage, filtered.length)}
-            {" of "}
-            {filtered.length} records
-          </span>
+          <div className="reporters-page-navigation">
 
-          <div className="pagination">
-            <button
-              type="button"
-              disabled={currentPage === 1 || loading}
-              onClick={() =>
-                setPage((previous) => Math.max(1, previous - 1))
-              }
-            >
-              ‹ Previous
-            </button>
-
-            {Array.from({ length: totalPages }, (_, index) => index + 1).map(
-              (pageNumber) => (
-                <button
-                  type="button"
-                  key={pageNumber}
-                  className={
-                    currentPage === pageNumber ? "page-active" : ""
-                  }
-                  onClick={() => setPage(pageNumber)}
-                  disabled={loading}
-                >
-                  {pageNumber}
-                </button>
-              )
-            )}
+            <span>
+              {filteredReporters.length === 0
+                ? "0"
+                : `${startIndex + 1}-${Math.min(
+                    startIndex + visibleReporters.length,
+                    filteredReporters.length
+                  )}`}{" "}
+              of {filteredReporters.length}
+            </span>
 
             <button
-              type="button"
-              disabled={currentPage === totalPages || loading}
-              onClick={() =>
-                setPage((previous) => Math.min(totalPages, previous + 1))
-              }
+              disabled={currentPage === 1 || rowsPerPage === "All"}
+              onClick={() => setCurrentPage((page) => page - 1)}
             >
-              Next ›
+              ‹
             </button>
+
+            <span className="reporters-current-page">
+              {currentPage}
+            </span>
+
+            <button
+              disabled={
+                currentPage >= totalPages || rowsPerPage === "All"
+              }
+              onClick={() => setCurrentPage((page) => page + 1)}
+            >
+              ›
+            </button>
+
           </div>
         </div>
-      </section>
-    </main>
+      </div>
+
+      {/* REPORTER DETAILS MODAL */}
+      {selectedReporter && (
+        <div
+          className="reporter-modal-overlay"
+          onClick={() => setSelectedReporter(null)}
+        >
+          <div
+            className="reporter-details-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+
+            <div className="reporter-modal-header">
+              <div>
+                <h2>Reporter Details</h2>
+                <p>Registered reporter information</p>
+              </div>
+
+              <button
+                onClick={() => setSelectedReporter(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="reporter-modal-profile">
+
+              {selectedReporter.profile_image ||
+              selectedReporter.profileImage ? (
+                <img
+                  src={
+                    selectedReporter.profile_image ||
+                    selectedReporter.profileImage
+                  }
+                  alt="Reporter"
+                />
+              ) : (
+                <span>
+                  {getInitials(
+                    selectedReporter.full_name ||
+                    selectedReporter.name
+                  )}
+                </span>
+              )}
+
+              <div>
+                <h3>
+                  {selectedReporter.full_name ||
+                    selectedReporter.name ||
+                    "Unknown Reporter"}
+                </h3>
+
+                <p>
+                  {selectedReporter.reporterCode ||
+                    `RPT${String(selectedReporter.id).padStart(3, "0")}`}
+                </p>
+              </div>
+
+            </div>
+
+            <div className="reporter-details-grid">
+
+              <div>
+                <label>Email Address</label>
+                <p>{selectedReporter.email || "—"}</p>
+              </div>
+
+              <div>
+                <label>Mobile Number</label>
+                <p>{selectedReporter.mobile || "—"}</p>
+              </div>
+
+              <div>
+                <label>Gender</label>
+                <p>{selectedReporter.gender || "—"}</p>
+              </div>
+
+              <div>
+                <label>Account Status</label>
+                <p>
+                  {getStatus(
+                    selectedReporter.account_status ??
+                    selectedReporter.status
+                  )}
+                </p>
+              </div>
+
+            </div>
+
+            <div className="reporter-modal-footer">
+              <button onClick={() => setSelectedReporter(null)}>
+                Close
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+    </div>
   );
 }
+
+export default AllReporter;
