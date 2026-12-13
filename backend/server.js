@@ -32,7 +32,6 @@ app.use(express.json({ limit: "5mb" }));
 // =====================================
 // MEDIA FILE UPLOAD CONFIGURATION
 // =====================================
-
 const uploadRoot = path.join(__dirname, "uploads");
 
 const mediaFolders = {
@@ -42,6 +41,10 @@ const mediaFolders = {
   documents: path.join(uploadRoot, "documents"),
 };
 
+// Automatically create folders if they don't exist
+Object.values(mediaFolders).forEach((folder) => {
+  fs.mkdirSync(folder, { recursive: true });
+});
 // Create upload folders automatically
 Object.values(mediaFolders).forEach((folder) => {
   fs.mkdirSync(folder, { recursive: true });
@@ -70,38 +73,96 @@ const fileFilter = (req, file, cb) => {
   const allowedTypes = {
     audio: [
       "audio/mpeg",
+      "audio/mp3",
+      "audio/mpga",
       "audio/wav",
+      "audio/x-wav",
+      "audio/wave",
       "audio/mp4",
+      "audio/x-m4a",
       "audio/aac",
       "audio/ogg",
+      "audio/flac",
+      "audio/x-flac",
       "audio/webm",
+      "audio/3gpp",
+      "audio/amr",
+      "audio/x-ms-wma",
     ],
+
     video: [
       "video/mp4",
       "video/webm",
       "video/quicktime",
       "video/x-msvideo",
+      "video/x-matroska",
+      "video/3gpp",
     ],
+
     images: [
       "image/jpeg",
       "image/png",
       "image/webp",
       "image/gif",
+      "image/bmp",
+      "image/svg+xml",
     ],
+
     documents: [
       "application/pdf",
       "application/msword",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "text/plain",
       "application/vnd.ms-excel",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "text/plain",
     ],
   };
 
-  const allowed = allowedTypes[file.fieldname] || [];
+  const allowedAudioExtensions = [
+    ".mp3",
+    ".mpeg",
+    ".mpga",
+    ".wav",
+    ".m4a",
+    ".aac",
+    ".ogg",
+    ".oga",
+    ".flac",
+    ".wma",
+    ".amr",
+    ".3gp",
+    ".webm",
+  ];
 
-  if (!allowed.includes(file.mimetype)) {
-    return cb(new Error(`Invalid file type for ${file.fieldname}.`));
+  const category = file.fieldname;
+  const mimetype = (file.mimetype || "").toLowerCase();
+  const extension = path.extname(file.originalname).toLowerCase();
+
+  if (!allowedTypes[category]) {
+    return cb(new Error("Invalid media category."));
+  }
+
+  let isAllowed = allowedTypes[category].includes(mimetype);
+
+  // Audio extension fallback for generic or missing MIME types
+  if (
+    category === "audio" &&
+    allowedAudioExtensions.includes(extension) &&
+    (
+      mimetype.startsWith("audio/") ||
+mimetype === "video/mpeg" ||
+mimetype === "application/octet-stream" ||
+mimetype === "application/mp3" ||
+mimetype === ""
+    )
+  ) {
+    isAllowed = true;
+  }
+
+  if (!isAllowed) {
+    return cb(
+      new Error(`Invalid ${category} file type: ${mimetype}`)
+    );
   }
 
   cb(null, true);
@@ -268,10 +329,32 @@ const validEventDate = (value) => {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 };
 
-const safeMediaFiles = (value) =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
+
+const safeMediaFiles = (value) => {
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  const categories = ["audio", "video", "images", "documents"];
+  const result = {};
+
+  categories.forEach((category) => {
+    result[category] = Array.isArray(value[category])
+      ? value[category]
+      : [];
+  });
+
+  return result;
+};
+
 
 // =====================================
 // NOTIFICATION HELPER
@@ -1302,27 +1385,56 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
     });
   }
 });
-const buildUploadedMedia = (files) => {
+const buildUploadedMedia = (files = {}) => {
   const categories = ["audio", "video", "images", "documents"];
-
   const media = {};
 
   categories.forEach((category) => {
-    media[category] = (files?.[category] || []).map((file) => ({
+    media[category] = (files[category] || []).map((file) => ({
       name: file.originalname,
       filename: file.filename,
       mimeType: file.mimetype,
       size: file.size,
-      url: `/uploads/${category}/${file.filename}`,
+      url: `/uploads/${category}/${encodeURIComponent(file.filename)}`,
     }));
   });
 
   return media;
 };
+
+const mergeMediaFiles = (existingMedia, uploadedFiles = {}) => {
+  const existing = safeMediaFiles(existingMedia);
+  const uploaded = buildUploadedMedia(uploadedFiles);
+
+  const merged = {};
+
+  ["audio", "video", "images", "documents"].forEach((category) => {
+    const oldFiles = existing[category] || [];
+    const newFiles = uploaded[category] || [];
+
+    const existingNames = new Set(
+      oldFiles.map((file) =>
+        typeof file === "string"
+          ? file
+          : file.filename || file.url || file.name
+      )
+    );
+
+    merged[category] = [
+      ...oldFiles,
+      ...newFiles.filter(
+        (file) => !existingNames.has(file.filename)
+      ),
+    ];
+  });
+
+  return merged;
+};
 // =====================================
 // CREATE NEWS / SEND TO EDITOR
 // ONLY ACTIVE REPORTER
 // =====================================
+
 app.post("/api/news", uploadNewsMedia, async (req, res) => {
   try {
     const {
@@ -1381,9 +1493,17 @@ app.post("/api/news", uploadNewsMedia, async (req, res) => {
       });
     }
 
-    // Actual uploaded files ka metadata
-    const mediaFiles = buildUploadedMedia(req.files);
+    // Build metadata from actual uploaded files
+    const mediaFiles = mergeMediaFiles(
+  req.body.mediaFiles,
+  req.files || {}
+);
 
+    // Debug logs
+    console.log("UPLOADED FILES:", req.files);
+    console.log("MEDIA FILES TO SAVE:", mediaFiles);
+
+    // Save news and media metadata
     const result = await pool.query(
       `INSERT INTO public.news (
          reporter_id,
@@ -1453,7 +1573,7 @@ app.post("/api/news", uploadNewsMedia, async (req, res) => {
       news,
     });
   } catch (error) {
-    console.error("CREATE NEWS ERROR:", error.message);
+    console.error("CREATE NEWS ERROR:", error);
 
     return res.status(500).json({
       success: false,
@@ -1858,7 +1978,8 @@ app.get("/api/news/drafts/:reporterId", async (req, res) => {
 // DRAFTS - CREATE DRAFT
 // ONLY ACTIVE REPORTER
 // =====================================
-app.post("/api/news/drafts", async (req, res) => {
+
+app.post("/api/news/drafts", uploadNewsMedia, async (req, res) => {
   try {
     const {
       reporterId,
@@ -1896,15 +2017,6 @@ app.post("/api/news/drafts", async (req, res) => {
       });
     }
 
-    const cleanFormat =
-      typeof newsFormat === "string" ? newsFormat.trim() : "";
-    const cleanSlug =
-      typeof newsSlug === "string" ? newsSlug.trim() : "";
-    const cleanLocation =
-      typeof location === "string" ? location.trim() : "";
-    const cleanScript =
-      typeof script === "string" ? script.trim() : "";
-
     let parsedDate = null;
 
     if (eventDate) {
@@ -1917,6 +2029,11 @@ app.post("/api/news/drafts", async (req, res) => {
         });
       }
     }
+
+    const finalMedia = mergeMediaFiles(
+      mediaFiles,
+      req.files || {}
+    );
 
     const result = await pool.query(
       `INSERT INTO public.news_drafts (
@@ -1933,13 +2050,13 @@ app.post("/api/news/drafts", async (req, res) => {
        RETURNING *`,
       [
         reporterID,
-        cleanFormat,
-        cleanSlug,
-        cleanLocation,
+        typeof newsFormat === "string" ? newsFormat.trim() : "",
+        typeof newsSlug === "string" ? newsSlug.trim() : "",
+        typeof location === "string" ? location.trim() : "",
         parsedDate,
-        cleanScript,
-        breakingNews === true,
-        JSON.stringify(safeMediaFiles(mediaFiles)),
+        typeof script === "string" ? script.trim() : "",
+        breakingNews === true || breakingNews === "true",
+        JSON.stringify(finalMedia),
       ]
     );
 
@@ -1961,7 +2078,8 @@ app.post("/api/news/drafts", async (req, res) => {
 // =====================================
 // DRAFTS - UPDATE DRAFT
 // =====================================
-app.patch("/api/news/drafts/:id", async (req, res) => {
+
+app.patch("/api/news/drafts/:id", uploadNewsMedia, async (req, res) => {
   try {
     const draftID = validId(req.params.id);
     const reporterID = validId(req.body.reporterId);
@@ -1983,16 +2101,39 @@ app.patch("/api/news/drafts/:id", async (req, res) => {
       mediaFiles,
     } = req.body;
 
-    const parsedDate = eventDate
-      ? validEventDate(eventDate)
-      : null;
+    let parsedDate = null;
 
-    if (parsedDate === undefined) {
-      return res.status(400).json({
+    if (eventDate) {
+      parsedDate = validEventDate(eventDate);
+
+      if (parsedDate === undefined) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid event date.",
+        });
+      }
+    }
+
+    const oldDraft = await pool.query(
+      `SELECT media_files
+       FROM public.news_drafts
+       WHERE id = $1 AND reporter_id = $2`,
+      [draftID, reporterID]
+    );
+
+    if (oldDraft.rows.length === 0) {
+      return res.status(404).json({
         success: false,
-        message: "Invalid event date.",
+        message: "Draft not found.",
       });
     }
+
+    const oldMedia = oldDraft.rows[0].media_files;
+
+    const finalMedia = mergeMediaFiles(
+      mediaFiles || oldMedia,
+      req.files || {}
+    );
 
     const result = await pool.query(
       `UPDATE public.news_drafts
@@ -2012,19 +2153,12 @@ app.patch("/api/news/drafts/:id", async (req, res) => {
         typeof location === "string" ? location.trim() : "",
         parsedDate,
         typeof script === "string" ? script.trim() : "",
-        breakingNews === true,
-        JSON.stringify(safeMediaFiles(mediaFiles)),
+        breakingNews === true || breakingNews === "true",
+        JSON.stringify(finalMedia),
         draftID,
         reporterID,
       ]
     );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Draft not found.",
-      });
-    }
 
     return res.status(200).json({
       success: true,
@@ -2040,6 +2174,7 @@ app.patch("/api/news/drafts/:id", async (req, res) => {
     });
   }
 });
+
 
 // =====================================
 // DRAFTS - DELETE DRAFT

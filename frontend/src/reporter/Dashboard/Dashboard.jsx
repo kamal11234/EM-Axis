@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -73,6 +74,80 @@ function createSlug(value) {
     .replace(/^-|-$/g, "") || "untitled-news";
 }
 
+
+
+function getNewsThumbnail(item) {
+  let mediaFiles = item.media_files || item.mediaFiles;
+
+  if (typeof mediaFiles === "string") {
+    try {
+      mediaFiles = JSON.parse(mediaFiles);
+    } catch {
+      mediaFiles = {};
+    }
+  }
+
+  const images = Array.isArray(mediaFiles?.images)
+    ? mediaFiles.images
+    : [];
+
+  // Find the first image having a valid uploaded URL.
+  const validImage = images.find((image) => {
+    if (image && typeof image === "object") {
+      return Boolean(image.url || image.filename || image.path);
+    }
+
+    return typeof image === "string" && image.trim() !== "";
+  });
+
+  if (validImage) {
+    let imageUrl = "";
+
+    if (typeof validImage === "string") {
+      imageUrl = validImage.startsWith("/")
+        ? validImage
+        : `/uploads/images/${encodeURIComponent(validImage)}`;
+    } else {
+      imageUrl =
+        validImage.url ||
+        validImage.path ||
+        (validImage.filename
+          ? `/uploads/images/${encodeURIComponent(validImage.filename)}`
+          : "");
+    }
+
+    if (imageUrl) {
+      if (/^https?:\/\//i.test(imageUrl) || imageUrl.startsWith("data:")) {
+        return imageUrl;
+      }
+
+      return `${API_URL}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
+    }
+  }
+
+  const fallback =
+    item.thumbnail_url ||
+    item.thumbnail ||
+    item.image_url ||
+    item.image ||
+    item.cover_image ||
+    item.coverImage ||
+    "";
+
+  if (!fallback) return "";
+
+  if (
+    fallback.startsWith("http://") ||
+    fallback.startsWith("https://") ||
+    fallback.startsWith("data:")
+  ) {
+    return fallback;
+  }
+
+  return `${API_URL}${fallback.startsWith("/") ? "" : "/"}${fallback}`;
+}
+
+
 function normalizeNews(item, isDraft = false) {
   const title =
     item.title ||
@@ -119,14 +194,7 @@ function normalizeNews(item, isDraft = false) {
     submittedDate,
     updatedDate,
     status: isDraft ? "Draft" : normalizeStatus(item.status),
-    thumbnail:
-      item.thumbnail_url ||
-      item.thumbnail ||
-      item.image_url ||
-      item.image ||
-      item.cover_image ||
-      item.coverImage ||
-      "",
+    thumbnail: getNewsThumbnail(item),
     isDraft,
   };
 }
@@ -139,7 +207,7 @@ function getStatusClass(status) {
 
 function Dashboard() {
   const navigate = useNavigate();
- 
+
   const storedUser = useMemo(() => getStoredUser(), []);
   const currentUser = storedUser?.user || storedUser;
   const reporterId = currentUser?.id;
@@ -168,11 +236,10 @@ function Dashboard() {
   const [showFilters, setShowFilters] = useState(false);
   const [openMenuId, setOpenMenuId] = useState(null);
 
-const [actionMenuPosition, setActionMenuPosition] = useState({
-  top: 0,
-  left: 0,
-});
-  
+  const [actionMenuPosition, setActionMenuPosition] = useState({
+    top: 0,
+    left: 0,
+  });
 
   // Load reporter news and drafts from backend.
   useEffect(() => {
@@ -290,29 +357,29 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
 
   // Close the three-dot menu when clicking outside it.
   useEffect(() => {
-  function handleOutsideClick(event) {
-    if (
-      !event.target.closest(".action-menu-wrapper") &&
-      !event.target.closest(".action-dropdown")
-    ) {
-      setOpenMenuId(null);
+    function handleOutsideClick(event) {
+      if (
+        !event.target.closest(".action-menu-wrapper") &&
+        !event.target.closest(".action-dropdown")
+      ) {
+        setOpenMenuId(null);
+      }
     }
-  }
 
-  function handleEscape(event) {
-    if (event.key === "Escape") {
-      setOpenMenuId(null);
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setOpenMenuId(null);
+      }
     }
-  }
 
-  document.addEventListener("mousedown", handleOutsideClick);
-  document.addEventListener("keydown", handleEscape);
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
 
-  return () => {
-    document.removeEventListener("mousedown", handleOutsideClick);
-    document.removeEventListener("keydown", handleEscape);
-  };
-}, []);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
 
   const allNews = useMemo(() => {
     const combined = [...drafts, ...news];
@@ -493,11 +560,11 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
   }, [allNews]);
 
   const maxChartValue = Math.max(
-        1,
-        ...weeklyChart.map((day) =>
-          Math.max(day.submitted, day.approved, day.published)
-        )
-      );
+    1,
+    ...weeklyChart.map((day) =>
+      Math.max(day.submitted, day.approved, day.published)
+    )
+  );
 
   const linePoints = (key) =>
     weeklyChart
@@ -516,8 +583,6 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
     statusCounts.Draft +
     statusCounts["Correction Required"];
 
-
-  
   const donutValues = [
     { value: statusCounts.Published, color: "#8954c7" },
     { value: statusCounts.Pending, color: "#e8b83f" },
@@ -547,28 +612,28 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
       : "#e9edf4",
   };
 
-
   return (
     <div className="dashboard-content">
-      
-      {/* WELCOME BANNER */}
-<section className="welcome-section">
-  <img
-    src={RepoBanner}
-    alt="EM-AXIS Reporter Banner"
-    className="welcome-banner-image"
-  />
 
-  <div className="welcome-text">
-     <h1>Welcome to EM-AXIS</h1>
-    <h3>{userName}</h3>
-    <p>
-      Create, manage and track your news stories
-      <br />
-      from one place.
-    </p>
-  </div>
-</section>
+      {/* WELCOME BANNER */}
+      <section className="welcome-section">
+        <img
+          src={RepoBanner}
+          alt="EM-AXIS Reporter Banner"
+          className="welcome-banner-image"
+        />
+
+        <div className="welcome-text">
+          <h1>Welcome to EM-AXIS</h1>
+          <h3>{userName}</h3>
+          <p>
+            Create, manage and track your news stories
+            <br />
+            from one place.
+          </p>
+        </div>
+      </section>
+
       {/* STATISTICS */}
       <section className="dashboard-stats-grid">
         <article className="dashboard-stat-card total-stat">
@@ -678,11 +743,10 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
                     const ySubmitted =
                       150 - (day.submitted / maxChartValue) * 120;
                     const yApproved =
-                       150 - (day.approved / maxChartValue) * 120;
+                      150 - (day.approved / maxChartValue) * 120;
                     const yPublished =
                       150 - (day.published / maxChartValue) * 120;
 
-                
                     return (
                       <g key={`${day.label}-${index}`}>
                         <circle
@@ -837,7 +901,11 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
               />
             </label>
 
-            <button type="button" className="clear-filters-btn" onClick={clearFilters}>
+            <button
+              type="button"
+              className="clear-filters-btn"
+              onClick={clearFilters}
+            >
               Clear Filters
             </button>
           </div>
@@ -892,21 +960,28 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
 
                   return (
                     <tr key={menuId}>
-                      <td className="news-id-cell">
-                        {item.displayId ?? "—"}
+                      {/* UPDATED NEWS ID STYLE */}
+                      <td>
+                        <span className="news-id-badge">
+                          {item.displayId ?? "—"}
+                        </span>
                       </td>
 
                       <td>
                         <div className="news-thumbnail">
-                          <span>▧</span>
-                          {item.thumbnail && (
+                          {item.thumbnail ? (
                             <img
                               src={item.thumbnail}
-                              alt={item.title}
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
-                              }}
+                              alt={item.title || "News thumbnail"}
+                              loading="lazy"
+                             onError={(event) => {
+                              console.error("THUMBNAIL ERROR:", event.currentTarget.src);
+                              event.currentTarget.style.display = "none";
+                              event.currentTarget.parentElement.classList.add("thumbnail-placeholder");
+                            }}
                             />
+                          ) : (
+                            <span>▧</span>
                           )}
                         </div>
                       </td>
@@ -935,67 +1010,65 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
                         </span>
                       </td>
 
-                     
-<td>
- <div className="action-menu-wrapper">
-    <button
-      type="button"
-      className="three-dot-button"
-      onClick={(event) => {
-        if (openMenuId === menuId) {
-          setOpenMenuId(null);
-          return;
-        }
+                      <td>
+                        <div className="action-menu-wrapper">
+                          <button
+                            type="button"
+                            className="three-dot-button"
+                            onClick={(event) => {
+                              if (openMenuId === menuId) {
+                                setOpenMenuId(null);
+                                return;
+                              }
 
-       const rect = event.currentTarget.getBoundingClientRect();
+                              const rect = event.currentTarget.getBoundingClientRect();
 
-setActionMenuPosition({
-  top: rect.bottom + 6,
-  left: Math.max(8, rect.right - 150),
-});
+                              setActionMenuPosition({
+                                top: rect.bottom + 6,
+                                left: Math.max(8, rect.right - 150),
+                              });
 
-setOpenMenuId(menuId);
-      }}
-      aria-label="News actions"
-      aria-expanded={openMenuId === menuId}
-    >
-      ⋮
-    </button>
-  </div>
+                              setOpenMenuId(menuId);
+                            }}
+                            aria-label="News actions"
+                            aria-expanded={openMenuId === menuId}
+                          >
+                            ⋮
+                          </button>
+                        </div>
 
-  {openMenuId === menuId &&
-    createPortal(
-      <div
-        className="action-dropdown"
-        style={{
-          position: "fixed",
-          top: `${actionMenuPosition.top}px`,
-          left: `${actionMenuPosition.left}px`,
-          zIndex: 99999,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => handleViewNews(item)}
-        >
-          <span>👁</span>
-          View
-        </button>
+                        {openMenuId === menuId &&
+                          createPortal(
+                            <div
+                              className="action-dropdown"
+                              style={{
+                                position: "fixed",
+                                top: `${actionMenuPosition.top}px`,
+                                left: `${actionMenuPosition.left}px`,
+                                zIndex: 99999,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleViewNews(item)}
+                              >
+                                <span>👁</span>
+                                View
+                              </button>
 
-        {canEdit(item) && (
-          <button
-            type="button"
-            onClick={() => handleEditNews(item)}
-          >
-            <span>✏️</span>
-            Edit
-          </button>
-        )}
-      </div>,
-      document.body
-    )}
-</td>
-
+                              {canEdit(item) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditNews(item)}
+                                >
+                                  <span>✏️</span>
+                                  Edit
+                                </button>
+                              )}
+                            </div>,
+                            document.body
+                          )}
+                      </td>
                     </tr>
                   );
                 })

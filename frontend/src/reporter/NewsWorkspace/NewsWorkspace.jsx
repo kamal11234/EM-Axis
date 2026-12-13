@@ -102,10 +102,25 @@ const initialMedia = normalizeIncomingMedia(
       .slice(0, 16);
   };
 
-  const restoreMedia = (files = []) =>
-    files.map((file) =>
-      typeof file === "string" ? { name: file } : file
-    );
+  
+const restoreMedia = (files = []) =>
+  files.map((file) => {
+    if (typeof file === "string") {
+      return {
+        name: file,
+        originalname: file,
+        filename: "",
+        url: "",
+        isExisting: true,
+      };
+    }
+
+    return {
+      ...file,
+      name: file.name || file.originalname || file.filename || "Media file",
+      isExisting: true,
+    };
+  });
 
 
   const [details, setDetails] = useState({
@@ -202,27 +217,8 @@ const initialMedia = normalizeIncomingMedia(
   };
 
   // SELECT MEDIA FILES
-  const handleMediaChange = (event, type) => {
-    const selectedFiles = Array.from(event.target.files || []);
 
-    if (!selectedFiles.length) return;
-
-    setMediaFiles((previous) => ({
-      ...previous,
-      [type]: [...previous[type], ...selectedFiles],
-    }));
-
-    event.target.value = "";
-    setMessage("");
-    setShowMedia(false);
-
-    toast.success(
-      `${selectedFiles.length} ${type} file${
-        selectedFiles.length > 1 ? "s" : ""
-      } added to the workspace.`
-    );
-  };
-
+  
   // GET FILE NAME
   const getFileName = (file) =>
     file?.name || file?.originalname || file?.filename || "Media file";
@@ -461,13 +457,29 @@ const initialMedia = normalizeIncomingMedia(
   };
 
   // MEDIA FILE NAMES FOR DATABASE
-  const getMediaMetadata = () =>
-    Object.fromEntries(
-      Object.entries(mediaFiles).map(([type, files]) => [
-        type,
-        files.map((file) => getFileName(file)),
-      ])
-    );
+
+
+const getMediaMetadata = () =>
+  Object.fromEntries(
+    Object.entries(mediaFiles).map(([type, files]) => [
+      type,
+      files.map((file) => {
+        if (file instanceof File) {
+          return {
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+          };
+        }
+
+        return {
+          ...file,
+          name: file.name || file.originalname || file.filename || "Media file",
+        };
+      }),
+    ])
+  );
+
 
   // COMMON DATABASE PAYLOAD
   const getPayload = (reporterId) => ({
@@ -491,6 +503,7 @@ const initialMedia = normalizeIncomingMedia(
     formData.append("newsFormat", details.newsFormat.trim());
     formData.append("newsSlug", details.newsSlug.trim());
     formData.append("location", details.location.trim());
+    
 
     formData.append(
       "eventDate",
@@ -499,6 +512,7 @@ const initialMedia = normalizeIncomingMedia(
 
     formData.append("script", script.trim());
     formData.append("breakingNews", String(breakingNews));
+    formData.append("mediaFiles",JSON.stringify(getMediaMetadata()));
 
     Object.entries(mediaFiles).forEach(([type, files]) => {
       files.forEach((file) => {
@@ -512,77 +526,95 @@ const initialMedia = normalizeIncomingMedia(
   };
 
   // SAVE OR UPDATE DRAFT
-  const saveDraft = async () => {
-    if (submitting) return;
+  
+const saveDraft = async () => {
+  if (submitting) return;
 
-    if (!script.trim()) {
-      showValidationError("Please write the news script before saving.");
-      return;
-    }
+  if (!script.trim()) {
+    showValidationError("Please write the news script before saving.");
+    return;
+  }
 
-    setSubmitting(true);
-    setMessage("");
+  setSubmitting(true);
+  setMessage("");
 
-    try {
-      const { reporterId } = getReporter();
-      const payload = getPayload(reporterId);
+  try {
+    const { reporterId } = getReporter();
+    const payload = getPayload(reporterId);
 
-      const isUpdating = Number.isInteger(draftId) && draftId > 0;
+    const isUpdating = Number.isInteger(draftId) && draftId > 0;
 
-      const response = await fetch(
-        isUpdating
-          ? `${API_BASE}/api/news/drafts/${draftId}`
-          : `${API_BASE}/api/news/drafts`,
-        {
-          method: isUpdating ? "PATCH" : "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
+    const formData = new FormData();
+
+    Object.entries(payload).forEach(([key, value]) => {
+      if (key === "mediaFiles") {
+        formData.append("mediaFiles", JSON.stringify(value || {}));
+      } else {
+        formData.append(
+          key,
+          value === null || value === undefined ? "" : String(value)
+        );
+      }
+    });
+
+    Object.entries(mediaFiles).forEach(([type, files]) => {
+      (files || []).forEach((file) => {
+        if (typeof File !== "undefined" && file instanceof File) {
+          formData.append(type, file);
         }
-      );
-
-      const result = await response.json().catch(() => ({}));
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Unable to save draft.");
-      }
-
-      const savedId = Number(
-        result.draft?.id || result.id || draftId
-      );
-
-      if (Number.isInteger(savedId) && savedId > 0) {
-        setDraftId(savedId);
-      }
-
-      toast.success(
-        isUpdating
-          ? "Draft updated successfully!"
-          : "News draft saved successfully!"
-      );
-
-      navigate("/reporter/draft", {
-        replace: true,
-        state: {
-          refresh: true,
-          savedDraftId: savedId || null,
-        },
       });
-    } catch (error) {
-      console.error("DRAFT SAVE ERROR:", error);
+    });
 
-      const errorMessage =
-        error instanceof TypeError
-          ? "Cannot connect to the backend. Check that the server is running."
-          : error.message || "Unable to save draft. Please try again.";
+    const response = await fetch(
+      isUpdating
+        ? `${API_BASE}/api/news/drafts/${draftId}`
+        : `${API_BASE}/api/news/drafts`,
+      {
+        method: isUpdating ? "PATCH" : "POST",
+        body: formData,
+      }
+    );
 
-      setMessage(errorMessage);
-      toast.error(errorMessage);
-    } finally {
-      setSubmitting(false);
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Unable to save draft.");
     }
-  };
+
+    const savedId = Number(result.draft?.id || result.id || draftId);
+
+    if (Number.isInteger(savedId) && savedId > 0) {
+      setDraftId(savedId);
+    }
+
+    toast.success(
+      isUpdating
+        ? "Draft updated successfully!"
+        : "News draft saved successfully!"
+    );
+
+    navigate("/reporter/draft", {
+      replace: true,
+      state: {
+        refresh: true,
+        savedDraftId: savedId || null,
+      },
+    });
+  } catch (error) {
+    console.error("DRAFT SAVE ERROR:", error);
+
+    const errorMessage =
+      error instanceof TypeError
+        ? "Cannot connect to the backend. Check that the server is running."
+        : error.message || "Unable to save draft. Please try again.";
+
+    setMessage(errorMessage);
+    toast.error(errorMessage);
+  } finally {
+    setSubmitting(false);
+  }
+};
+
 
   // SEND NEWS TO EDITOR
   const sendToEditor = async () => {

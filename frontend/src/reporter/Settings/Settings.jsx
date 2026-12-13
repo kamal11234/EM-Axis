@@ -244,7 +244,7 @@ function Setting() {
 
             <div>
               <h4>Reporter Account</h4>
-              <p>Your account is managed by EM-AXIS.</p>
+              <p>Your account is managed by Channel Head.</p>
             </div>
           </div>
 
