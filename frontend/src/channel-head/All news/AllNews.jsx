@@ -527,24 +527,27 @@ function AllNews() {
     <div className="all-news-page">
 
       {/* HEADING */}
-      <div className="all-news-heading">
-        <div>
-          <div className="all-news-breadcrumb"></div>
-          <div className="all-news-main-icon">📰</div>
-          <h1>All News Management</h1>
-          <p>
-            Monitor and track all news submissions and editorial activities.
-          </p>
-        </div>
+      {/* HEADING */}
+<div className="all-news-heading">
+  <div className="all-news-heading-left">
+    <div className="all-news-main-icon">📰</div>
 
-        <button
-          className="all-news-export"
-          onClick={exportCSV}
-          disabled={loading || news.length === 0}
-        >
-          <span>⇩</span> Export Report
-        </button>
-      </div>
+    <div className="all-news-heading-text">
+      <h1>All News Management</h1>
+      <p>
+        Monitor and track all news submissions and editorial activities.
+      </p>
+    </div>
+  </div>
+
+  <button
+    className="all-news-export"
+    onClick={exportCSV}
+    disabled={loading || news.length === 0}
+  >
+    <span>⇩</span> Export Report
+  </button>
+</div>
 
       {/* STATISTICS */}
       <div className="all-news-stats">

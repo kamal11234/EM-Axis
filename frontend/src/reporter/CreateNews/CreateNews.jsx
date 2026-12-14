@@ -96,14 +96,14 @@ function CreateNews() {
       <div className="create-news-header">
         <div>
           
-          <h1>Create New News</h1>
+          <h1>📋Create New News</h1>
 
           <p className="page-description">
             Enter the required information to create a new news report.
           </p>
         </div>
 
-        <div className="header-icon">📰</div>
+    
       </div>
 
       {/* MAIN FORM */}

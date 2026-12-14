@@ -17,17 +17,6 @@ function Headdashboard() {
     { title: "Total Published News", value: "...", icon: "✓", color: "orange" }
   ]);
 
-  const getStatPath = (title) => {
-    const paths = {
-      "Total Reporters": "/channel-head/reporters",
-      "Total Editors": "/channel-head/editors",
-      "Total News Submitted": "/channel-head/all-news",
-      "Total Published News": "/channel-head/all-news"
-    };
-
-    return paths[title];
-  };
-
   const [chart, setChart] = useState({
     labels: [],
     submitted: [],
@@ -46,12 +35,61 @@ function Headdashboard() {
   const [editors, setEditors] = useState([]);
   const [editorsLoading, setEditorsLoading] = useState(true);
 
+  const storedUser = JSON.parse(
+    sessionStorage.getItem("emAxisUser") || "{}"
+  );
+
+  const token =
+    storedUser.token ||
+    storedUser.accessToken ||
+    storedUser.data?.token;
+
+  const authHeaders = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json"
+  };
+
   const currentDate = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
     day: "2-digit",
     month: "long",
     year: "numeric"
   });
+
+  const getStatPath = (title) => {
+    const paths = {
+      "Total Reporters": "/channel-head/reporters",
+      "Total Editors": "/channel-head/editors",
+      "Total News Submitted": "/channel-head/all-news",
+      "Total Published News": "/channel-head/all-news"
+    };
+
+    return paths[title];
+  };
+
+  // Profile image URL / Base64 handling
+  const getProfileImage = (image) => {
+    if (!image) return "";
+
+    const value = String(image).trim();
+
+    if (!value) return "";
+
+    if (
+      value.startsWith("data:image/") ||
+      value.startsWith("http://") ||
+      value.startsWith("https://")
+    ) {
+      return value;
+    }
+
+    if (value.startsWith("/")) {
+      return `${API_URL}${value}`;
+    }
+
+    // Base64 image stored in database
+    return `data:image/jpeg;base64,${value}`;
+  };
 
   // Fetch Dashboard Statistics
   useEffect(() => {
@@ -60,6 +98,7 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/dashboard-stats`
         );
+
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -99,6 +138,7 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/news-activity?period=${period}`
         );
+
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -122,7 +162,7 @@ function Headdashboard() {
     fetchNewsActivity();
   }, [period]);
 
-  // Fetch Actual News Status Overview
+  // Fetch News Status Overview
   useEffect(() => {
     const fetchNewsStatus = async () => {
       setStatusLoading(true);
@@ -131,6 +171,7 @@ function Headdashboard() {
         const response = await fetch(
           `${API_URL}/api/channel-head/news-status`
         );
+
         const data = await response.json();
 
         if (!response.ok || !data.success) {
@@ -151,7 +192,7 @@ function Headdashboard() {
     fetchNewsStatus();
   }, []);
 
-  // Fetch Recent News from Database
+  // Fetch Recent News
   useEffect(() => {
     const fetchRecentNews = async () => {
       setNewsLoading(true);
@@ -168,7 +209,10 @@ function Headdashboard() {
 
         setNews(
           actualNews
-            .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+            .sort(
+              (a, b) =>
+                new Date(b.created_at) - new Date(a.created_at)
+            )
             .slice(0, 5)
         );
       } catch (error) {
@@ -184,52 +228,41 @@ function Headdashboard() {
 
   // Fetch Top Performing Reporters
   useEffect(() => {
-  const fetchTopReporters = async () => {
-    try {
-      const storedUser = JSON.parse(
-        sessionStorage.getItem("emAxisUser") || "{}"
-      );
-
-      const token = storedUser.token;
-
-      if (!token) {
-        console.error("Login token not found.");
-        setReporters([]);
-        return;
-      }
-
+    const fetchTopReporters = async () => {
       setReportersLoading(true);
 
-      const response = await fetch(
-        `${API_URL}/api/channel-head/top-reporters`,
-        {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
+      try {
+        if (!token) {
+          throw new Error("Login token not found.");
         }
-      );
 
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || "Unable to fetch top reporters."
+        const response = await fetch(
+          `${API_URL}/api/channel-head/top-reporters`,
+          {
+            method: "GET",
+            headers: authHeaders
+          }
         );
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Unable to fetch top reporters.");
+        }
+
+        setReporters(
+          Array.isArray(data.reporters) ? data.reporters : []
+        );
+      } catch (error) {
+        console.error("TOP REPORTERS ERROR:", error);
+        setReporters([]);
+      } finally {
+        setReportersLoading(false);
       }
+    };
 
-      setReporters(data.reporters || []);
-    } catch (error) {
-      console.error("TOP REPORTERS ERROR:", error);
-      setReporters([]);
-    } finally {
-      setReportersLoading(false);
-    }
-  };
-
-  fetchTopReporters();
-}, []);
+    fetchTopReporters();
+  }, []);
 
   // Fetch Top Performing Editors
   useEffect(() => {
@@ -237,13 +270,22 @@ function Headdashboard() {
       setEditorsLoading(true);
 
       try {
+        if (!token) {
+          throw new Error("Login token not found.");
+        }
+
         const response = await fetch(
-          `${API_URL}/api/channel-head/top-editors`
+          `${API_URL}/api/channel-head/top-editors`,
+          {
+            method: "GET",
+            headers: authHeaders
+          }
         );
+
         const data = await response.json();
 
         if (!response.ok || !data.success) {
-          throw new Error(data.message || "Failed to fetch top editors");
+          throw new Error(data.message || "Unable to fetch top editors.");
         }
 
         const actualEditors = Array.isArray(data.editors)
@@ -375,9 +417,7 @@ function Headdashboard() {
       {/* Welcome Banner */}
       <section
         className="ch-welcome-banner"
-        style={{
-          backgroundImage: `url(${headbanner2})`
-        }}
+        style={{ backgroundImage: `url(${headbanner2})` }}
       >
         <div className="welcome-content">
           <h1>Welcome back, Channel Head!</h1>
@@ -585,7 +625,7 @@ function Headdashboard() {
         </div>
       </section>
 
-      {/* Recent News Activity - Full Width */}
+      {/* Recent News Activity */}
       <section className="ch-recent-section">
         <div className="ch-panel recent-news-panel">
           <div className="ch-panel-heading">
@@ -620,15 +660,11 @@ function Headdashboard() {
               <tbody>
                 {newsLoading ? (
                   <tr>
-                    <td colSpan="7" className="chart-message">
-                      Loading news...
-                    </td>
+                    <td colSpan="7" className="chart-message">Loading news...</td>
                   </tr>
                 ) : news.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="chart-message">
-                      No news available in database.
-                    </td>
+                    <td colSpan="7" className="chart-message">No news available in database.</td>
                   </tr>
                 ) : (
                   news.map((item) => (
@@ -663,7 +699,7 @@ function Headdashboard() {
         </div>
       </section>
 
-      {/* Top Performing Reporters and Editors - Two Columns */}
+      {/* Top Performing Reporters and Editors */}
       <section className="ch-performance-grid">
 
         {/* Top Performing Reporters */}
@@ -682,15 +718,25 @@ function Headdashboard() {
           {reportersLoading ? (
             <p className="chart-message">Loading reporters...</p>
           ) : reporters.length === 0 ? (
-            <p className="chart-message">
-              No reporters available in database.
-            </p>
+            <p className="chart-message">No reporters available in database.</p>
           ) : (
             reporters.map((reporter) => (
               <div className="top-reporter-row" key={reporter.id}>
                 <div className="reporter-person">
                   <div className="reporter-avatar">
-                    {getInitials(reporter.name)}
+                    {reporter.profile_image ? (
+                      <img
+                        src={getProfileImage(reporter.profile_image)}
+                        alt={reporter.name || "Reporter"}
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <span className="avatar-fallback">
+                        {getInitials(reporter.name)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="reporter-details">
@@ -702,6 +748,7 @@ function Headdashboard() {
                 <strong className="reporter-number">
                   {reporter.total ?? 0}
                 </strong>
+
                 <strong className="reporter-number">
                   {reporter.published ?? 0}
                 </strong>
@@ -727,15 +774,25 @@ function Headdashboard() {
           {editorsLoading ? (
             <p className="chart-message">Loading editors...</p>
           ) : editors.length === 0 ? (
-            <p className="chart-message">
-              No editor performance data available.
-            </p>
+            <p className="chart-message">No editor performance data available.</p>
           ) : (
             editors.map((editor) => (
               <div className="top-editor-row" key={editor.id}>
                 <div className="editor-person">
                   <div className="editor-avatar">
-                    {getInitials(editor.name)}
+                    {editor.profile_image ? (
+                      <img
+                        src={getProfileImage(editor.profile_image)}
+                        alt={editor.name || "Editor"}
+                        onError={(event) => {
+                          event.currentTarget.style.display = "none";
+                        }}
+                      />
+                    ) : (
+                      <span className="avatar-fallback">
+                        {getInitials(editor.name)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="editor-details">
@@ -747,9 +804,11 @@ function Headdashboard() {
                 <strong className="editor-number">
                   {editor.total ?? 0}
                 </strong>
+
                 <strong className="editor-number">
                   {editor.approved ?? 0}
                 </strong>
+
                 <strong className="editor-number">
                   {editor.published ?? 0}
                 </strong>
@@ -757,7 +816,6 @@ function Headdashboard() {
             ))
           )}
         </div>
-
       </section>
     </div>
   );

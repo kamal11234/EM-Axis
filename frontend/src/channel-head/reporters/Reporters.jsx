@@ -735,7 +735,7 @@ function Reporters() {
       {/* REPORTERS TABLE */}
 
       <section className="reporters-table-panel">
-        <div className="reporters-table-scroll">
+        
           <table className="reporters-table">
             <thead>
               <tr>
@@ -856,7 +856,7 @@ function Reporters() {
               )}
             </tbody>
           </table>
-        </div>
+        
 
         {/* PAGINATION */}
 

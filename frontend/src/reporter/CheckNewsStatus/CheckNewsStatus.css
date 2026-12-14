@@ -1,3 +1,4 @@
+
 /* =====================================================
    CHECK NEWS STATUS - MAIN PAGE
 ===================================================== */
@@ -19,9 +20,7 @@
   box-sizing: border-box;
 }
 
-/* =====================================================
-   PAGE HEADER
-===================================================== */
+/* PAGE HEADER */
 
 .check-header {
   display: flex;
@@ -69,9 +68,7 @@
   line-height: 1.5;
 }
 
-/* =====================================================
-   SEARCH AND FILTER
-===================================================== */
+/* SEARCH AND FILTER */
 
 .check-header-actions {
   display: flex;
@@ -119,8 +116,8 @@
   outline: none;
   background: #ffffff;
   color: #1e293b;
-   font-family: "Segoe UI", Arial, sans-serif;
-     font-size: 12px;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 12px;
   box-shadow: none;
   appearance: none;
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -193,7 +190,7 @@
   outline: none;
   background: #ffffff;
   color: #334155;
-   font-family: "Segoe UI", Arial, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   box-shadow: none;
   cursor: pointer;
@@ -204,9 +201,7 @@
   box-shadow: 0 0 0 3px rgba(71, 121, 219, 0.1);
 }
 
-/* =====================================================
-   SUMMARY CARDS - SAME AS REPORTER DASHBOARD
-===================================================== */
+/* SUMMARY CARDS */
 
 .status-summary-grid {
   display: grid;
@@ -238,8 +233,6 @@
   box-shadow: 0 6px 15px rgba(15, 23, 42, 0.07);
 }
 
-/* Summary icon circle */
-
 .status-summary-card .summary-icon {
   display: flex;
   align-items: center;
@@ -253,8 +246,6 @@
   font-size: 25px;
   font-weight: 700;
 }
-
-/* Summary text */
 
 .status-summary-card .summary-details {
   display: flex;
@@ -295,7 +286,7 @@
   display: none !important;
 }
 
-/* Total - Blue */
+/* SUMMARY CARD COLORS */
 
 .status-summary-card.summary-total {
   border-color: #e2e8f0;
@@ -307,8 +298,6 @@
   color: #2875d7;
 }
 
-/* Published - Purple */
-
 .status-summary-card.summary-published {
   border-color: #e2e8f0;
   border-bottom-color: #8954c7;
@@ -318,8 +307,6 @@
   background: #f2eaff;
   color: #8954c7;
 }
-
-/* In Review - Yellow */
 
 .status-summary-card.summary-review {
   border-color: #e2e8f0;
@@ -331,8 +318,6 @@
   color: #c99a20;
 }
 
-/* Needs Changes - Orange */
-
 .status-summary-card.summary-changes {
   border-color: #e2e8f0;
   border-bottom-color: #e08c15;
@@ -343,9 +328,7 @@
   color: #e08c15;
 }
 
-/* =====================================================
-   NEWS SUBMISSION DETAILS CARD
-===================================================== */
+/* NEWS SUBMISSION DETAILS CARD */
 
 .table-container {
   display: block;
@@ -377,7 +360,7 @@
 .status-table-top h3 {
   margin: 0;
   color: #172554;
-   font-family: "Segoe UI", Arial, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 17px;
   font-weight: 800;
   line-height: 1.4;
@@ -406,9 +389,7 @@
   white-space: nowrap;
 }
 
-/* =====================================================
-   TABLE SCROLL
-===================================================== */
+/* TABLE SCROLL */
 
 .status-table-scroll {
   display: block;
@@ -433,9 +414,7 @@
   background: #cbd5e1;
 }
 
-/* =====================================================
-   TABLE LAYOUT
-===================================================== */
+/* TABLE LAYOUT */
 
 .status-table {
   width: 100%;
@@ -528,9 +507,7 @@
   border-bottom: none;
 }
 
-/* =====================================================
-   NEWS ID
-===================================================== */
+/* NEWS ID */
 
 .news-id-badge {
   display: inline-flex;
@@ -546,9 +523,7 @@
   white-space: nowrap;
 }
 
-/* =====================================================
-   NEWS TITLE
-===================================================== */
+/* NEWS TITLE */
 
 .news-title-cell {
   min-width: 0;
@@ -558,7 +533,7 @@
   display: block;
   margin: 0;
   color: #172554;
-   font-family: "Segoe UI", Arial, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.55;
@@ -573,9 +548,7 @@
   line-height: 1.4;
 }
 
-/* =====================================================
-   DATES AND EDITOR
-===================================================== */
+/* DATES AND EDITOR */
 
 .date-text {
   color: #64748b;
@@ -592,11 +565,14 @@
 }
 
 /* =====================================================
-   STATUS BADGES
-   Classes match JSX: status-published, status-pending etc.
+   NEWS STATUS BADGES
+   APPROVED = GREEN
+   REJECTED = RED
+   PUBLISHED = PURPLE
+   CORRECTION REQUIRED = ORANGE
 ===================================================== */
 
-.pill.big {
+.status-table .pill.big {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -611,7 +587,7 @@
   white-space: nowrap;
 }
 
-.status-dot {
+.status-table .pill.big .status-dot {
   width: 7px;
   height: 7px;
   min-width: 7px;
@@ -619,57 +595,55 @@
   background: currentColor;
 }
 
-/* Pending - Yellow */
+/* PENDING - YELLOW */
 
-.status-pending {
+.status-table .pill.big.status-pending {
   border-color: #f1dfa7;
   background: #fff8dc;
   color: #9b7410;
 }
 
-/* Approved - Green */
+/* APPROVED - GREEN */
 
-.status-approved {
+.status-table .pill.big.status-approved {
   border-color: #bce8ca;
   background: #e8f7ef;
   color: #23965d;
 }
 
-/* Published - Purple */
+/* PUBLISHED - PURPLE */
 
-.status-published {
+.status-table .pill.big.status-published {
   border-color: #dfd0f5;
   background: #f2eaff;
   color: #8954c7;
 }
 
-/* Rejected - Red */
+/* REJECTED - RED */
 
-.status-rejected {
+.status-table .pill.big.status-rejected {
   border-color: #f5c9cc;
   background: #ffeded;
   color: #dc424b;
 }
 
-/* Correction Required - Orange */
+/* CORRECTION REQUIRED - ORANGE */
 
-.status-correction-required {
+.status-table .pill.big.status-correction-required {
   border-color: #f3d4ae;
   background: #fff3e2;
   color: #c77716;
 }
 
-/* Draft - Grey */
+/* DRAFT - GREY */
 
-.status-draft {
+.status-table .pill.big.status-draft {
   border-color: #dbe1e8;
   background: #edf0f4;
   color: #788393;
 }
 
-/* =====================================================
-   CORRECTION MESSAGE
-===================================================== */
+/* CORRECTION MESSAGE */
 
 .correction-text {
   display: block;
@@ -693,9 +667,7 @@
   overflow-wrap: anywhere;
 }
 
-/* =====================================================
-   ACTION BUTTONS - VIEW / EDIT
-===================================================== */
+/* ACTION BUTTONS */
 
 .status-table td:last-child {
   padding: 12px 10px;
@@ -740,7 +712,7 @@
   text-align: center;
 }
 
-/* View button */
+/* VIEW BUTTON */
 
 .status-table .action-double button.action-blue,
 .status-table button.action-blue {
@@ -760,7 +732,7 @@
   border-color: #bcd4ff;
 }
 
-/* Edit button */
+/* EDIT BUTTON */
 
 .status-table .action-double button.action-green,
 .status-table button.action-green {
@@ -780,9 +752,7 @@
   border-color: #a7e8bd;
 }
 
-/* =====================================================
-   EMPTY TABLE STATE
-===================================================== */
+/* EMPTY TABLE STATE */
 
 .empty-table-message {
   padding: 35px 20px !important;
@@ -818,9 +788,7 @@
   line-height: 1.6;
 }
 
-/* =====================================================
-   RESET FILTER BUTTON
-===================================================== */
+/* RESET FILTER BUTTON */
 
 .reset-filter-button {
   display: inline-flex;
@@ -843,9 +811,7 @@
   background: #dbeafe;
 }
 
-/* =====================================================
-   ERROR MESSAGE
-===================================================== */
+/* ERROR MESSAGE */
 
 .news-load-error {
   margin: 15px 20px;
@@ -883,9 +849,7 @@
   background: #fff0f0;
 }
 
-/* =====================================================
-   TABLE FOOTER
-===================================================== */
+/* TABLE FOOTER */
 
 .status-table-footer {
   display: flex;
@@ -948,9 +912,76 @@
   color: #ffffff;
 }
 
-/* =====================================================
-   RESPONSIVE - LAPTOP
-===================================================== */
+/* THREE DOT ACTION MENU */
+
+.action-menu-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.three-dot-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.three-dot-button:hover {
+  border-color: #b7ccf7;
+  background: #eff6ff;
+  color: #2458bd;
+}
+
+.action-dropdown {
+  min-width: 150px;
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 25px rgba(15, 23, 42, 0.16);
+}
+
+.action-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.action-dropdown button:hover {
+  background: #eff6ff;
+  color: #2458bd;
+}
+
+.action-dropdown button span {
+  font-size: 14px;
+}
+
+/* RESPONSIVE - LAPTOP */
 
 @media (max-width: 1250px) {
   .check-status-wrapper {
@@ -1011,9 +1042,7 @@
   }
 }
 
-/* =====================================================
-   RESPONSIVE - TABLET
-===================================================== */
+/* RESPONSIVE - TABLET */
 
 @media (max-width: 900px) {
   .check-header {
@@ -1073,9 +1102,7 @@
   }
 }
 
-/* =====================================================
-   RESPONSIVE - MOBILE
-===================================================== */
+/* RESPONSIVE - MOBILE */
 
 @media (max-width: 600px) {
   .check-status-wrapper {
@@ -1201,9 +1228,7 @@
   }
 }
 
-/* =====================================================
-   RESPONSIVE - SMALL MOBILE
-===================================================== */
+/* RESPONSIVE - SMALL MOBILE */
 
 @media (max-width: 360px) {
   .check-status-wrapper {
@@ -1254,113 +1279,61 @@
     padding: 0 7px;
   }
 }
-/* =====================================================
-   THREE DOT ACTION MENU
-===================================================== */
+/* FIX: CORRECTION REQUIRED STATUS BADGE */
 
-.action-menu-wrapper {
-  position: relative;
+.status-table th:nth-child(6),
+.status-table td:nth-child(6) {
+  width: 160px;
+}
+
+.status-table th:nth-child(7),
+.status-table td:nth-child(7) {
+  width: 220px;
+}
+
+.status-table .pill.big {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 6px 9px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  vertical-align: middle;
 }
 
-.three-dot-button {
-  display: flex;
+.status-table .pill.big .status-dot {
+  position: static;
+  display: inline-block;
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  margin: 0;
+  border-radius: 50%;
+}
+
+/* Correction Required badge */
+.status-table .pill.big.status-correction-required {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 1px solid #dbe3ee;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #475569;
-  font-size: 23px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid #f3d4ae;
+  border-radius: 20px;
+  background: #fff3e2;
+  color: #c77716;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  transition: 0.2s ease;
+  white-space: nowrap;
 }
 
-.three-dot-button:hover {
-  border-color: #b7ccf7;
-  background: #eff6ff;
-  color: #2458bd;
-}
-
-.action-dropdown {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  width: 135px;
-  padding: 5px;
-  border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  background: #ffffff;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.13);
-}
-
-.action-dropdown button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 36px;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: #334155;
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-  transition: 0.2s ease;
-}
-
-.action-dropdown button:hover {
-  background: #eff6ff;
-  color: #2458bd;
-}
-
-.action-dropdown button span {
-  font-size: 14px;
-}
-.action-menu-wrapper {
-  position: relative;
-  display: flex;
-  justify-content: center;
-}
-
-.action-dropdown {
-  min-width: 150px;
-  padding: 6px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  box-shadow: 0 8px 25px rgba(15, 23, 42, 0.16);
-}
-
-.action-dropdown button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: #334155;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.action-dropdown button:hover {
-  background: #eff6ff;
-  color: #2458bd;
+.status-table .pill.big.status-correction-required .status-dot {
+  background: #c77716;
+  flex-shrink: 0;
 }

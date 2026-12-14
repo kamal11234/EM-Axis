@@ -2990,64 +2990,72 @@ app.get(
 // CHANNEL HEAD - TOP PERFORMING EDITORS
 // =====================================
 
-app.get("/api/channel-head/top-editors", async (req, res) => {
-  try {
-    const result = await pool.query(`
-      SELECT
-        u.id,
-        u.full_name AS name,
+app.get(
+  "/api/channel-head/top-editors",
+  authenticateToken,
+  authorizeRoles("channel_head"),
+  async (req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT
+          u.id,
+          u.full_name AS name,
+          u.profile_image,
 
-        COUNT(DISTINCT nr.news_id)::int AS total,
+          COUNT(DISTINCT nr.news_id)::int AS total,
 
-        COUNT(DISTINCT nr.news_id) FILTER (
-          WHERE LOWER(nr.status) = 'approved'
-        )::int AS approved,
+          COUNT(DISTINCT nr.news_id) FILTER (
+            WHERE LOWER(TRIM(COALESCE(nr.status, ''))) = 'approved'
+          )::int AS approved,
 
-        COUNT(DISTINCT nr.news_id) FILTER (
-          WHERE LOWER(nr.status) = 'published'
-        )::int AS published
+          COUNT(DISTINCT nr.news_id) FILTER (
+            WHERE LOWER(TRIM(COALESCE(nr.status, ''))) = 'published'
+          )::int AS published
 
-      FROM public.users u
+        FROM public.users u
 
-      LEFT JOIN public.news_reviews nr
-        ON nr.editor_id = u.id
+        LEFT JOIN public.news_reviews nr
+          ON nr.editor_id = u.id
 
-      WHERE LOWER(u.role) = 'editor'
+        WHERE LOWER(u.role) = 'editor'
+          AND LOWER(COALESCE(u.account_status, 'Inactive')) <> 'deleted'
 
-      GROUP BY
-        u.id,
-        u.full_name
+        GROUP BY
+          u.id,
+          u.full_name,
+          u.profile_image
 
-      ORDER BY
-        published DESC,
-        approved DESC,
-        total DESC
+        ORDER BY
+          published DESC,
+          approved DESC,
+          total DESC
 
-      LIMIT 3
-    `);
+        LIMIT 3
+      `);
 
-    const editors = result.rows.map((editor) => ({
-      id: Number(editor.id),
-      name: editor.name,
-      total: Number(editor.total),
-      approved: Number(editor.approved),
-      published: Number(editor.published),
-    }));
+      return res.status(200).json({
+        success: true,
+        editors: result.rows.map((editor) => ({
+          id: Number(editor.id),
+          name: editor.name,
+          profile_image: editor.profile_image,
+          total: Number(editor.total),
+          approved: Number(editor.approved),
+          published: Number(editor.published),
+        })),
+      });
 
-    return res.status(200).json({
-      success: true,
-      editors,
-    });
+    } catch (error) {
+      console.error("TOP EDITORS ERROR:", error);
 
-  } catch (error) {
-    console.error("TOP EDITORS ERROR:", error.message);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch top performing editors.",
-    });
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch top performing editors.",
+      });
+    }
   }
-});
+);
+
 
 
 app.get(
@@ -3060,11 +3068,12 @@ app.get(
         SELECT
           u.id,
           u.full_name AS name,
+          u.profile_image,
 
           COUNT(n.id)::int AS total,
 
           COUNT(n.id) FILTER (
-            WHERE LOWER(COALESCE(n.status, '')) = 'published'
+            WHERE LOWER(TRIM(COALESCE(n.status, ''))) = 'published'
           )::int AS published
 
         FROM public.users u
@@ -3077,7 +3086,8 @@ app.get(
 
         GROUP BY
           u.id,
-          u.full_name
+          u.full_name,
+          u.profile_image
 
         ORDER BY
           published DESC,
@@ -3087,16 +3097,15 @@ app.get(
         LIMIT 3
       `);
 
-      const reporters = result.rows.map((reporter) => ({
-        id: Number(reporter.id),
-        name: reporter.name,
-        total: Number(reporter.total),
-        published: Number(reporter.published),
-      }));
-
       return res.status(200).json({
         success: true,
-        reporters,
+        reporters: result.rows.map((reporter) => ({
+          id: Number(reporter.id),
+          name: reporter.name,
+          profile_image: reporter.profile_image,
+          total: Number(reporter.total),
+          published: Number(reporter.published),
+        })),
       });
 
     } catch (error) {

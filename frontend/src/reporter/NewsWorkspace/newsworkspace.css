@@ -645,7 +645,7 @@
 
 /* Move News Workspace content slightly lower */
 .news-workspace-page {
-  padding-top: 90px !important;
+  padding: 32px 36px 48px;
 }
 /* =========================================
    CLICKABLE UPLOADED MEDIA

@@ -157,12 +157,6 @@
 
 /* =========================================
    STATISTICS CARDS
-   SAME SIZE AND DESIGN AS REPORTERS
-========================================= */
-
-/* =========================================
-   STATISTICS CARDS
-   EXACT SAME DESIGN AS REPORTERS
 ========================================= */
 
 .ch-editors .reporters-stats {
@@ -180,7 +174,6 @@
   align-items: center;
   gap: 14px;
   padding: 13px 15px;
-  box-sizing: border-box;
   background: #fff;
   border: 1px solid #e3eaf4;
   border-bottom: 3px solid #0870ed;
@@ -260,7 +253,9 @@
   font-weight: 700;
 }
 
-/* FILTER PANEL */
+/* =========================================
+   FILTER PANEL
+========================================= */
 
 .ch-editors .reporters-filter-panel {
   width: 100%;
@@ -271,7 +266,6 @@
   gap: 12px;
   padding: 12px;
   margin-bottom: 14px;
-  box-sizing: border-box;
   background: #fff;
   border: 1px solid #e0eafa;
   border-radius: 10px;
@@ -300,7 +294,6 @@
   width: 100%;
   height: 100%;
   padding: 0 12px 0 42px;
-  box-sizing: border-box;
   border: 1px solid #d6e0ef;
   border-radius: 8px;
   outline: none;
@@ -377,13 +370,10 @@
   font-weight: 600;
 }
 
-/* Direct date input used in Editors.jsx */
-
 .ch-editors .reporter-date-filter input {
   width: 100%;
   height: 39px;
   padding: 0 8px;
-  box-sizing: border-box;
   border: 1px solid #d6e0ef;
   border-radius: 7px;
   outline: none;
@@ -411,7 +401,6 @@
   width: 100%;
   height: 100%;
   padding: 0 8px 0 34px;
-  box-sizing: border-box;
   border: 1px solid #d6e0ef;
   border-radius: 7px;
   outline: none;
@@ -463,10 +452,13 @@
   color: #fff;
 }
 
-/* TABLE PANEL */
+/* =========================================
+   TABLE PANEL - NO HORIZONTAL SCROLL
+========================================= */
 
 .ch-editors .reporters-table-panel {
   width: 100%;
+  max-width: 100%;
   margin-bottom: 14px;
   overflow: visible;
   background: #fff;
@@ -477,15 +469,18 @@
 
 .ch-editors .reporters-table-scroll {
   width: 100%;
-  overflow-x: auto;
+  max-width: 100%;
+  overflow: visible;
   border-radius: 10px 10px 0 0;
 }
 
 .ch-editors .reporters-table {
   width: 100%;
-  min-width: 1120px;
+  min-width: 0;
+  max-width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
-  text-align: left;
+  text-align: center;
 }
 
 .ch-editors .reporters-table thead {
@@ -494,22 +489,28 @@
 
 .ch-editors .reporters-table th {
   height: 49px;
-  padding: 10px 12px;
+  padding: 9px 5px;
   border-bottom: 1px solid #dce7f5;
   color: #102b70;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ch-editors .reporters-table td {
   height: 50px;
-  padding: 7px 12px;
+  padding: 7px 5px;
   border-bottom: 1px solid #edf1f7;
   color: #18366f;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
-  white-space: nowrap;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ch-editors .reporters-table tbody tr {
@@ -524,12 +525,17 @@
   border-bottom: none;
 }
 
+/* PROFILE IMAGE */
+
 .ch-editors .reporter-avatar {
   width: 39px;
   height: 39px;
+  margin: auto;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
   border: 2px solid #e0ebfc;
   border-radius: 50%;
   background: #e7f0ff;
@@ -538,26 +544,39 @@
   font-weight: 700;
 }
 
+.ch-editors .reporter-avatar img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
 .ch-editors .reporter-name {
   color: #0870d8 !important;
   font-weight: 700 !important;
+  overflow-wrap: anywhere;
 }
+
+/* STATUS BADGES */
 
 .ch-editors .reporter-status-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 5px 7px;
   border-radius: 20px;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
+  white-space: normal;
 }
 
 .ch-editors .reporter-status-badge i {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   display: inline-block;
+  flex-shrink: 0;
   border-radius: 50%;
 }
 
@@ -578,8 +597,6 @@
 .ch-editors .reporter-status-badge.inactive i {
   background: #2858a9;
 }
-
-/* Published status - purple */
 
 .ch-editors .reporter-status-badge.published {
   background: #f0e9ff;
@@ -605,8 +622,8 @@
 }
 
 .ch-editors .reporter-action-btn {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -614,7 +631,7 @@
   border-radius: 7px;
   background: #edf4ff;
   color: #17458d;
-  font-size: 23px;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
   transition: 0.2s ease;
@@ -632,7 +649,7 @@
 .ch-editors .reporter-action-menu {
   position: absolute;
   top: 40px;
-  right: 8px;
+  right: 5px;
   z-index: 100;
   width: 175px;
   padding: 6px;
@@ -677,7 +694,9 @@
   font-size: 15px;
 }
 
-/* PAGINATION */
+/* =========================================
+   PAGINATION
+========================================= */
 
 .ch-editors .reporters-pagination {
   min-height: 65px;
@@ -687,7 +706,6 @@
   flex-wrap: wrap;
   gap: 12px;
   padding: 10px 14px;
-  box-sizing: border-box;
   background: #fff;
   border-top: 1px solid #edf1f7;
   border-radius: 0 0 10px 10px;
@@ -767,7 +785,9 @@
   cursor: not-allowed;
 }
 
-/* PERFORMANCE OVERVIEW */
+/* =========================================
+   PERFORMANCE OVERVIEW
+========================================= */
 
 .ch-editors .editor-performance-section {
   width: 100%;
@@ -807,7 +827,6 @@
   align-items: center;
   gap: 12px;
   padding: 14px;
-  box-sizing: border-box;
   background: #fff;
   border: 1px solid #e0eafa;
   border-radius: 10px;
@@ -888,7 +907,9 @@
   border-bottom: 3px solid #8b5cf6;
 }
 
-/* PROFILE MODAL */
+/* =========================================
+   PROFILE MODAL
+========================================= */
 
 .ch-editors .reporter-profile-overlay {
   position: fixed;
@@ -898,7 +919,6 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  box-sizing: border-box;
   background: rgba(9, 27, 62, 0.5);
 }
 
@@ -962,12 +982,20 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
   border: 2px solid #dceaff;
   border-radius: 50%;
   background: #e7f0ff;
   color: #0870ed;
   font-size: 25px;
   font-weight: 700;
+}
+
+.ch-editors .reporter-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
 }
 
 .ch-editors .reporter-profile-top h3 {
@@ -1065,7 +1093,9 @@
   cursor: pointer;
 }
 
-/* ADD EDITOR MODAL */
+/* =========================================
+   ADD EDITOR MODAL
+========================================= */
 
 .ch-editors .reporter-modal-overlay {
   position: fixed;
@@ -1075,7 +1105,6 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  box-sizing: border-box;
   background: rgba(9, 27, 62, 0.5);
 }
 
@@ -1085,7 +1114,6 @@
   max-height: 92vh;
   overflow-y: auto;
   padding: 23px;
-  box-sizing: border-box;
   border-radius: 13px;
   background: #fff;
   box-shadow: 0 12px 35px rgba(0, 0, 0, 0.2);
@@ -1144,7 +1172,6 @@
   width: 100%;
   height: 43px;
   padding: 0 12px;
-  box-sizing: border-box;
   border: 1px solid #d6e0ef;
   border-radius: 7px;
   outline: none;
@@ -1174,7 +1201,6 @@
   width: 100%;
   height: 100%;
   padding: 0 65px 0 12px;
-  box-sizing: border-box;
   border: 1px solid #d6e0ef;
   border-radius: 7px;
   outline: none;
@@ -1299,7 +1325,9 @@
   background: #a9bddb;
 }
 
-/* RESPONSIVE DESIGN */
+/* =========================================
+   RESPONSIVE DESIGN
+========================================= */
 
 @media (max-width: 1250px) {
   .ch-editors .reporters-filter-panel {
@@ -1343,10 +1371,42 @@
   .ch-editors .reporter-search-box {
     flex-basis: 45%;
   }
+
+  .ch-editors .reporters-table th {
+    padding: 7px 3px;
+    font-size: 10px;
+  }
+
+  .ch-editors .reporters-table td {
+    padding: 6px 3px;
+    font-size: 10px;
+  }
+
+  .ch-editors .reporter-avatar {
+    width: 34px;
+    height: 34px;
+  }
 }
 
-
 @media (max-width: 650px) {
+  .ch-editors {
+    padding: 15px 10px 22px;
+  }
+
+  .ch-editors .reporters-page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ch-editors .reporters-page-heading h1 {
+    font-size: 23px;
+  }
+
+  .ch-editors .reporters-page-heading p {
+    font-size: 14px;
+  }
+
   .ch-editors .reporters-stats {
     grid-template-columns: 1fr 1fr;
     gap: 9px;
@@ -1372,8 +1432,112 @@
   .ch-editors .reporter-stat-card h2 {
     font-size: 22px;
   }
-}
 
+  .ch-editors .reporters-filter-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ch-editors .reporter-search-box {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ch-editors .reporter-status-filter {
+    flex-wrap: wrap;
+  }
+
+  .ch-editors .status-filter-buttons {
+    flex-wrap: wrap;
+  }
+
+  .ch-editors .reporter-date-filter,
+  .ch-editors .reporter-sort-filter {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ch-editors .reset-filter-btn {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ch-editors .reporters-table th {
+    padding: 5px 2px;
+    font-size: 9px;
+  }
+
+  .ch-editors .reporters-table td {
+    padding: 5px 2px;
+    font-size: 9px;
+  }
+
+  .ch-editors .reporter-avatar {
+    width: 27px;
+    height: 27px;
+  }
+
+  .ch-editors .reporter-status-badge {
+    padding: 4px 3px;
+    font-size: 8px;
+    gap: 3px;
+  }
+
+  .ch-editors .reporter-status-badge i {
+    width: 5px;
+    height: 5px;
+  }
+
+  .ch-editors .reporter-action-btn {
+    width: 25px;
+    height: 28px;
+    font-size: 19px;
+  }
+
+  .ch-editors .reporters-pagination {
+    justify-content: center;
+  }
+
+  .ch-editors .reporters-pagination > p {
+    width: 100%;
+    text-align: center;
+  }
+
+  .ch-editors .editor-performance-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+
+  .ch-editors .editor-performance-card {
+    min-height: 90px;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .ch-editors .editor-performance-icon {
+    width: 35px;
+    height: 35px;
+    min-width: 35px;
+    font-size: 19px;
+  }
+
+  .ch-editors .editor-performance-card p {
+    font-size: 11px;
+  }
+
+  .ch-editors .editor-performance-card h3 {
+    font-size: 18px;
+  }
+
+  .ch-editors .reporter-profile-details {
+    grid-template-columns: 1fr;
+  }
+
+  .ch-editors .profile-news-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 @media (max-width: 380px) {
   .ch-editors .reporters-stats {

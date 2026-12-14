@@ -317,7 +317,7 @@ function AllReporter() {
       <div className="reporters-stats-grid">
 
         <div className="reporter-stat-card total">
-          <div className="reporter-stat-icon total-icon">♙</div>
+          <div className="reporter-stat-icon total-icon">🎤</div>
           <span className="reporter-stat-label">Total Reporters</span>
           <strong>{totalReporters}</strong>
           <p>All registered reporters</p>

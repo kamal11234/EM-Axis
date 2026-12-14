@@ -1289,8 +1289,8 @@ const handleMediaChange = (event, type) => {
   return (
     <main className="news-workspace-page">
       <header className="workspace-page-header">
-        <span className="workspace-badge">REPORTER PANEL</span>
-        <h1>News Workspace</h1>
+        
+        <h1>✍️News Workspace</h1>
         <p>Write and prepare your news.</p>
       </header>
 

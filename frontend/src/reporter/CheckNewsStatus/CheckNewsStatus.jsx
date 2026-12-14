@@ -1,3 +1,4 @@
+
 import { createPortal } from "react-dom";
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -141,13 +142,13 @@ const CheckNewsStatus = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [openActionId, setOpenActionId] = useState(null);
-const [actionMenuPosition, setActionMenuPosition] = useState({
-  top: 0,
-  left: 0,
-});
 
-  const reporterId =
-    user.id ?? user.user_id ?? user.userId;
+  const [actionMenuPosition, setActionMenuPosition] = useState({
+    top: 0,
+    left: 0,
+  });
+
+  const reporterId = user.id ?? user.user_id ?? user.userId;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,7 +168,9 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
         setLoading(true);
         setError("");
 
-        const token = sessionStorage.getItem("token");
+        const token =
+          sessionStorage.getItem("token") ||
+          sessionStorage.getItem("accessToken");
 
         const response = await fetch(
           `${API_BASE}/api/news/reporter/${encodeURIComponent(
@@ -209,11 +212,10 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
       } catch (err) {
         if (err.name === "AbortError") return;
 
-        const message =
-          err.message || "Unable to load news. Please try again.";
-
         setNewsRows([]);
-        setError(message);
+        setError(
+          err.message || "Unable to load news. Please try again."
+        );
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -287,42 +289,42 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
     setCurrentPage(1);
   };
 
-  // OPEN SELECTED NEWS AND SAVE THE CURRENT ROUTE
- const handleView = (row) => {
-  if (!row || row.id == null || row.id === "") {
-    toast.error("News ID not found. Unable to open this news.");
-    return;
-  }
+  const handleView = (row) => {
+    if (!row || row.id == null || row.id === "") {
+      toast.error("News ID not found. Unable to open this news.");
+      return;
+    }
 
-  navigate("/reporter/my-news", {
-    state: {
-      newsId: row.id,
-      isDraft: row.statusText === "Draft",
-      newsDetails: row.raw,
-      previousPath: `${location.pathname}${location.search}`,
-    },
-  });
-};
-  // EDIT DRAFT NEWS
+    navigate("/reporter/my-news", {
+      state: {
+        newsId: row.id,
+        isDraft: row.statusText === "Draft",
+        newsDetails: row.raw,
+        previousPath: `${location.pathname}${location.search}`,
+      },
+    });
+  };
+
   const handleEdit = (row) => {
-  if (
-    row.statusText !== "Draft" &&
-    row.statusText !== "Correction Required"
-  ) {
-    toast.warning("This news cannot be edited.");
-    return;
-  }
+    if (
+      row.statusText !== "Draft" &&
+      row.statusText !== "Correction Required"
+    ) {
+      toast.warning("This news cannot be edited.");
+      return;
+    }
 
-  setOpenActionId(null);
+    setOpenActionId(null);
 
-  navigate("/reporter/create-news", {
-    state: {
-      news: row.raw,
-      editMode: true,
-      previousPath: `${location.pathname}${location.search}`,
-    },
-  });
-};
+    navigate("/reporter/create-news", {
+      state: {
+        news: row.raw,
+        editMode: true,
+        previousPath: `${location.pathname}${location.search}`,
+      },
+    });
+  };
+
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("All");
@@ -405,49 +407,41 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
       <div className="status-summary-grid">
         <div className="status-summary-card summary-total">
           <div className="summary-icon">▤</div>
-
           <div className="summary-details">
             <span className="summary-label">Total News</span>
             <h3>{loading ? "—" : summary.total}</h3>
             <p>All your submissions</p>
           </div>
-
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-published">
           <div className="summary-icon">✓</div>
-
           <div className="summary-details">
             <span className="summary-label">Published</span>
             <h3>{loading ? "—" : summary.published}</h3>
             <p>Successfully published</p>
           </div>
-
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-review">
           <div className="summary-icon">◷</div>
-
           <div className="summary-details">
             <span className="summary-label">In Review</span>
             <h3>{loading ? "—" : summary.inReview}</h3>
             <p>Waiting for editor review</p>
           </div>
-
           <span className="summary-arrow">›</span>
         </div>
 
         <div className="status-summary-card summary-changes">
           <div className="summary-icon">!</div>
-
           <div className="summary-details">
             <span className="summary-label">Needs Changes</span>
             <h3>{loading ? "—" : summary.needsChanges}</h3>
             <p>Requires your attention</p>
           </div>
-
           <span className="summary-arrow">›</span>
         </div>
       </div>
@@ -477,11 +471,7 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
           <div className="news-load-error" role="alert">
             <strong>Could not load news</strong>
             <p>{error}</p>
-
-            <button
-              type="button"
-              onClick={handleRetry}
-            >
+            <button type="button" onClick={handleRetry}>
               Try Again
             </button>
           </div>
@@ -505,19 +495,13 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
             <tbody>
               {loading ? (
                 <tr>
-                  <td
-                    colSpan="8"
-                    className="empty-table-message"
-                  >
+                  <td colSpan="8" className="empty-table-message">
                     Loading your news submissions...
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td
-                    colSpan="8"
-                    className="empty-table-message"
-                  >
+                  <td colSpan="8" className="empty-table-message">
                     News data is unavailable.
                   </td>
                 </tr>
@@ -575,80 +559,80 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
                         {row.correction}
                       </span>
                     </td>
-<td>
-  <div className="action-menu-wrapper">
-    <button
-      type="button"
-      className="three-dot-button"
-      onClick={(event) => {
-        if (openActionId === row.id) {
-          setOpenActionId(null);
-          return;
-        }
 
-        const rect = event.currentTarget.getBoundingClientRect();
+                    <td>
+                      <div className="action-menu-wrapper">
+                        <button
+                          type="button"
+                          className="three-dot-button"
+                          onClick={(event) => {
+                            if (openActionId === row.id) {
+                              setOpenActionId(null);
+                              return;
+                            }
 
-        setActionMenuPosition({
-          top: rect.bottom + 6,
-          left: rect.right - 150,
-        });
+                            const rect =
+                              event.currentTarget.getBoundingClientRect();
 
-        setOpenActionId(row.id);
-      }}
-      aria-label="News actions"
-      aria-expanded={openActionId === row.id}
-    >
-      ⋮
-    </button>
-  </div>
+                            setActionMenuPosition({
+                              top: rect.bottom + 6,
+                              left: rect.right - 150,
+                            });
 
-  {openActionId === row.id &&
-    createPortal(
-      <div
-        className="action-dropdown"
-        style={{
-          position: "fixed",
-          top: `${actionMenuPosition.top}px`,
-          left: `${actionMenuPosition.left}px`,
-          zIndex: 99999,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionId(null);
-            handleView(row);
-          }}
-        >
-          <span>👁</span>
-          View
-        </button>
+                            setOpenActionId(row.id);
+                          }}
+                          aria-label="News actions"
+                          aria-expanded={openActionId === row.id}
+                        >
+                          ⋮
+                        </button>
+                      </div>
 
-        {(row.statusText === "Draft" ||
-          row.statusText === "Correction Required") && (
-          <button
-            type="button"
-            onClick={() => {
-              setOpenActionId(null);
-              handleEdit(row);
-            }}
-          >
-            <span>✏️</span>
-            Edit
-          </button>
-        )}
-      </div>,
-      document.body
-    )}
-</td>
+                      {openActionId === row.id &&
+                        createPortal(
+                          <div
+                            className="action-dropdown"
+                            style={{
+                              position: "fixed",
+                              top: `${actionMenuPosition.top}px`,
+                              left: `${actionMenuPosition.left}px`,
+                              zIndex: 99999,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenActionId(null);
+                                handleView(row);
+                              }}
+                            >
+                              <span>👁</span>
+                              View
+                            </button>
+
+                            {(row.statusText === "Draft" ||
+                              row.statusText ===
+                                "Correction Required") && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  handleEdit(row);
+                                }}
+                              >
+                                <span>✏️</span>
+                                Edit
+                              </button>
+                            )}
+                          </div>,
+                          document.body
+                        )}
+                    </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td
-                    colSpan="8"
-                    className="empty-table-message"
-                  >
+                  <td colSpan="8" className="empty-table-message">
                     <div className="empty-state-icon">⌕</div>
 
                     <strong>
@@ -698,9 +682,7 @@ const [actionMenuPosition, setActionMenuPosition] = useState({
               className="pagination-button"
               disabled={loading || safePage === 1}
               onClick={() =>
-                setCurrentPage((page) =>
-                  Math.max(1, page - 1)
-                )
+                setCurrentPage((page) => Math.max(1, page - 1))
               }
               aria-label="Previous page"
             >

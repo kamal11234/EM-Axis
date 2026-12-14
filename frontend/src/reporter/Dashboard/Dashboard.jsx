@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
@@ -20,18 +21,25 @@ function getStoredUser() {
 }
 
 function normalizeStatus(value) {
-  const status = String(value || "").trim().toLowerCase();
+  const status = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ");
 
   if (
-    status === "correction_required" ||
-    status === "correction required"
+    status === "correction required" ||
+    status === "correctionrequired"
   ) {
     return "Correction Required";
   }
 
-  if (status === "in review" || status === "in_review") {
+  if (status === "in review" || status === "inreview") {
     return "Pending";
   }
+
+  if (status === "reject") return "Rejected";
+  if (status === "approve") return "Approved";
 
   return status
     ? status.charAt(0).toUpperCase() + status.slice(1)
@@ -54,7 +62,15 @@ function formatDate(value) {
 function getDateValue(value) {
   if (!value) return "";
 
+  const dateString = String(value);
+  const isoMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return "";
 
   const year = date.getFullYear();
@@ -401,7 +417,7 @@ function Dashboard() {
   const statusCounts = useMemo(() => {
     const count = (name) =>
       allNews.filter(
-        (item) => item.status.toLowerCase() === name.toLowerCase()
+        (item) => normalizeStatus(item.status) === name
       ).length;
 
     return {
@@ -537,8 +553,8 @@ function Dashboard() {
     const today = new Date();
     const chartItems = [];
 
-    // Weekly chart: last 7 days
     if (chartPeriod === "Weekly") {
+      // Weekly chart: last 7 days
       for (let i = 6; i >= 0; i -= 1) {
         const date = new Date();
         date.setHours(0, 0, 0, 0);
@@ -551,11 +567,14 @@ function Dashboard() {
         ).length;
 
         const getStatusCount = (status) =>
-          allNews.filter(
-            (item) =>
-              item.status === status &&
-              getDateValue(item.updatedDate) === key
-          ).length;
+          allNews.filter((item) => {
+            const itemStatus = normalizeStatus(item.status);
+            const itemDate = getDateValue(
+              item.updatedDate || item.submittedDate
+            );
+
+            return itemStatus === status && itemDate === key;
+          }).length;
 
         chartItems.push({
           label: date.toLocaleDateString("en-IN", {
@@ -585,13 +604,14 @@ function Dashboard() {
         const isSameMonth = (value) => {
           if (!value) return false;
 
-          const itemDate = new Date(value);
+          const dateValue = getDateValue(value);
+          if (!dateValue) return false;
 
-          return (
-            !Number.isNaN(itemDate.getTime()) &&
-            itemDate.getFullYear() === year &&
-            itemDate.getMonth() === month
-          );
+          const [itemYear, itemMonth] = dateValue
+            .split("-")
+            .map(Number);
+
+          return itemYear === year && itemMonth - 1 === month;
         };
 
         const submitted = news.filter(
@@ -599,10 +619,15 @@ function Dashboard() {
         ).length;
 
         const getStatusCount = (status) =>
-          allNews.filter(
-            (item) =>
-              item.status === status && isSameMonth(item.updatedDate)
-          ).length;
+          allNews.filter((item) => {
+            const itemStatus = normalizeStatus(item.status);
+            const itemDate = item.updatedDate || item.submittedDate;
+
+            return (
+              itemStatus === status &&
+              isSameMonth(itemDate)
+            );
+          }).length;
 
         chartItems.push({
           label: date.toLocaleDateString("en-IN", {
@@ -638,14 +663,25 @@ function Dashboard() {
   const getChartX = (index, length) =>
     length <= 1 ? 412 : 42 + (index * 740) / (length - 1);
 
-  const getChartY = (value) =>
-    165 - (Number(value || 0) / chartMax) * 150;
+  // Slightly separate the two lines when they overlap.
+  const getChartY = (value, key) => {
+    const baseY =
+      165 - (Number(value || 0) / chartMax) * 150;
+
+    if (key === "correctionRequired") return baseY - 3;
+    if (key === "rejected") return baseY + 3;
+
+    return baseY;
+  };
 
   const getChartPoints = (key) =>
     activityChart
       .map(
         (item, index) =>
-          `${getChartX(index, activityChart.length)},${getChartY(item[key])}`
+          `${getChartX(index, activityChart.length)},${getChartY(
+            item[key],
+            key
+          )}`
       )
       .join(" ");
 
@@ -916,29 +952,64 @@ function Dashboard() {
                   );
                 })}
 
-                {/* ALL SEVEN ACTIVITY LINES */}
-                {chartLines.map((line) => (
-                  <g key={line.key}>
-                    <polyline
-                      points={getChartPoints(line.key)}
-                      fill="none"
-                      stroke={line.color}
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-
-                    {activityChart.map((item, index) => (
-                      <circle
-                        key={`${line.key}-${index}`}
-                        cx={getChartX(index, activityChart.length)}
-                        cy={getChartY(item[line.key])}
-                        r="3.5"
-                        fill={line.color}
+                {/* FIRST DRAW THE OTHER FIVE LINES */}
+                {chartLines
+                  .filter(
+                    (line) =>
+                      !["correctionRequired", "rejected"].includes(
+                        line.key
+                      )
+                  )
+                  .map((line) => (
+                    <g key={line.key}>
+                      <polyline
+                        points={getChartPoints(line.key)}
+                        fill="none"
+                        stroke={line.color}
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
                       />
-                    ))}
-                  </g>
-                ))}
+
+                      {activityChart.map((item, index) => (
+                        <circle
+                          key={`${line.key}-${index}`}
+                          cx={getChartX(index, activityChart.length)}
+                          cy={getChartY(item[line.key], line.key)}
+                          r="3.5"
+                          fill={line.color}
+                        />
+                      ))}
+                    </g>
+                  ))}
+
+                {/* DRAW CORRECTION REQUIRED AND REJECTED LAST */}
+{chartLines
+  .filter((line) =>
+    ["correctionRequired", "rejected"].includes(line.key)
+  )
+  .map((line) => (
+    <g key={line.key}>
+      <polyline
+        points={getChartPoints(line.key)}
+        fill="none"
+        stroke={line.color}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {activityChart.map((item, index) => (
+        <circle
+          key={`${line.key}-${index}`}
+          cx={getChartX(index, activityChart.length)}
+          cy={getChartY(item[line.key], line.key)}
+          r="3.5"
+          fill={line.color}
+        />
+      ))}
+    </g>
+  ))}
               </svg>
             )}
           </div>
