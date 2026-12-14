@@ -270,26 +270,27 @@ function Profile() {
   };
 
   // CHANGE PROFILE PHOTO
-  const handleImageChange = (event) => {
-    const file = event.target.files?.[0];
+ const handleImageChange = async (event) => {
+  const file = event.target.files?.[0];
 
-    if (!file) return;
+  if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.warning("Please select a valid image file.");
-      event.target.value = "";
-      return;
-    }
+  if (!file.type.startsWith("image/")) {
+    toast.warning("Please select a valid image file.");
+    event.target.value = "";
+    return;
+  }
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.warning("Please select an image smaller than 5 MB.");
-      event.target.value = "";
-      return;
-    }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.warning("Please select an image smaller than 5 MB.");
+    event.target.value = "";
+    return;
+  }
 
+  try {
     const reader = new FileReader();
 
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const imageData = reader.result;
 
@@ -298,15 +299,53 @@ function Profile() {
           return;
         }
 
-        localStorage.setItem("reporterProfileImage", imageData);
+        const currentUser = getLoggedInUser();
+        const userId = userDetails?.id || currentUser?.id;
+        const token = getAuthToken();
 
-        setProfileImage(imageData);
+        if (!userId || !token) {
+          toast.error("Login session expired. Please log in again.");
+          return;
+        }
+
+        const response = await fetch(
+          `${API_BASE}/api/reporters/${userId}/photo`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              profile_image: imageData,
+            }),
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || "Unable to update profile photo."
+          );
+        }
+
+        setProfileImage(data.reporter.profile_image);
+        setUserDetails((prev) => ({
+          ...prev,
+          profile_image: data.reporter.profile_image,
+        }));
+
+        localStorage.setItem(
+          "reporterProfileImage",
+          data.reporter.profile_image
+        );
+
         setShowPhotoMenu(false);
-
         toast.success("Profile photo updated successfully.");
       } catch (error) {
-        console.error("Profile photo save error:", error);
-        toast.error("Unable to save this photo. Try a smaller image.");
+        console.error("PROFILE PHOTO UPLOAD ERROR:", error);
+        toast.error(error.message || "Unable to upload photo.");
       }
     };
 
@@ -315,8 +354,13 @@ function Profile() {
     };
 
     reader.readAsDataURL(file);
+  } catch (error) {
+    console.error("PHOTO ERROR:", error);
+    toast.error("Unable to process photo.");
+  } finally {
     event.target.value = "";
-  };
+  }
+};
 
   // REMOVE PROFILE PHOTO
   const handleRemovePhoto = () => {

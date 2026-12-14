@@ -3,7 +3,13 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { toast } from "react-toastify";
 import "./AllReporter.css";
 
-const API_URL = "http://localhost:5000/api/reporters";
+const API_ORIGIN = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+)
+  .replace(/\/api\/?$/, "")
+  .replace(/\/+$/, "");
+
+const API_URL = `${API_ORIGIN}/api/reporters`;
 
 const getUser = () => {
   try {
@@ -11,6 +17,27 @@ const getUser = () => {
   } catch {
     return {};
   }
+};
+
+// PROFILE IMAGE URL HANDLER
+const getProfileImageUrl = (image) => {
+  if (!image) return "";
+
+  const value = String(image).trim();
+
+  if (!value) return "";
+
+  // Already a complete URL or image data
+  if (
+    /^https?:\/\//i.test(value) ||
+    /^data:image\//i.test(value) ||
+    /^blob:/i.test(value)
+  ) {
+    return value;
+  }
+
+  // Relative backend image path
+  return `${API_ORIGIN}/${value.replace(/^\/+/, "")}`;
 };
 
 const formatDate = (date) => {
@@ -48,7 +75,7 @@ function AllReporter() {
   const [openMenu, setOpenMenu] = useState(null);
 
   const user = getUser();
-  const token = user?.token;
+  const token = user?.token || user?.accessToken;
 
   // FETCH REPORTERS
   const fetchReporters = useCallback(async () => {
@@ -84,11 +111,21 @@ function AllReporter() {
           !item.role ||
           String(item.role).toLowerCase() === "reporter"
       );
+
       console.log("REPORTER DATA:", reporterList);
-console.log(
-  "FULL REPORTER DATA:",
-  JSON.stringify(reporterList, null, 2)
-);
+
+      console.log(
+        "REPORTER PROFILE IMAGES:",
+        reporterList.map((reporter) => ({
+          id: reporter.id,
+          name: reporter.name || reporter.full_name,
+          profile_image: reporter.profile_image,
+          image_url: getProfileImageUrl(
+            reporter.profile_image || reporter.profileImage
+          ),
+        }))
+      );
+
       setReporters(reporterList);
       setCurrentPage(1);
     } catch (error) {
@@ -217,19 +254,63 @@ console.log(
       .toUpperCase();
   };
 
+  // PROFILE IMAGE COMPONENT
+  const renderProfileImage = (reporter, name, className = "") => {
+    const imageUrl = getProfileImageUrl(
+      reporter.profile_image ||
+      reporter.profileImage ||
+      reporter.profile_photo ||
+      reporter.avatar ||
+      ""
+    );
+
+    return (
+      <div className={className}>
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt={name}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+
+              const fallback =
+                e.currentTarget.nextElementSibling;
+
+              if (fallback) {
+                fallback.style.display = "flex";
+              }
+            }}
+          />
+        ) : null}
+
+        <span
+          style={{
+            display: imageUrl ? "none" : "flex",
+          }}
+        >
+          {getInitials(name)}
+        </span>
+      </div>
+    );
+  };
+
   return (
     <div className="all-reporters-page">
 
       {/* PAGE HEADER */}
       <div className="reporters-page-header">
         <div className="reporters-heading-text">
-          <h1>All Reporters</h1>
-          <p>
-            View all registered reporters and their account details.
-          </p>
-        </div>
+          <div className="mybilling-heading-icon" aria-hidden="true">
+            🎤
+          </div>
 
-        
+          <div className="reporters-heading-copy">
+            <h1>All Reporters</h1>
+            <p>
+              View all registered reporters and their account details.
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* STATISTICS */}
@@ -366,11 +447,6 @@ console.log(
                     reporter.name ||
                     "Unknown Reporter";
 
-                  const profileImage =
-                    reporter.profile_image ||
-                    reporter.profileImage ||
-                    "";
-
                   const accountStatus = getStatus(
                     reporter.account_status ?? reporter.status
                   );
@@ -384,30 +460,12 @@ console.log(
                       </td>
 
                       <td>
-                          <div className="reporter-avatar">
-                            {reporter.profile_image || reporter.profileImage ? (
-                              <img
-                                src={reporter.profile_image || reporter.profileImage}
-                                alt={name}
-                                onError={(e) => {
-                                  e.currentTarget.style.display = "none";
-                                  e.currentTarget.nextElementSibling.style.display = "flex";
-                                }}
-                              />
-                            ) : null}
-
-                            <span
-                              style={{
-                                display:
-                                  reporter.profile_image || reporter.profileImage
-                                    ? "none"
-                                    : "flex",
-                              }}
-                            >
-                              {getInitials(name)}
-                            </span>
-                          </div>
-                        </td>
+                        {renderProfileImage(
+                          reporter,
+                          name,
+                          "reporter-avatar"
+                        )}
+                      </td>
 
                       <td>
                         <strong className="reporter-name">{name}</strong>
@@ -559,22 +617,12 @@ console.log(
 
             <div className="reporter-modal-profile">
 
-              {selectedReporter.profile_image ||
-              selectedReporter.profileImage ? (
-                <img
-                  src={
-                    selectedReporter.profile_image ||
-                    selectedReporter.profileImage
-                  }
-                  alt="Reporter"
-                />
-              ) : (
-                <span>
-                  {getInitials(
-                    selectedReporter.full_name ||
-                    selectedReporter.name
-                  )}
-                </span>
+              {renderProfileImage(
+                selectedReporter,
+                selectedReporter.full_name ||
+                  selectedReporter.name ||
+                  "Unknown Reporter",
+                "reporter-modal-avatar"
               )}
 
               <div>

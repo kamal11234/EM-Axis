@@ -8,6 +8,8 @@ const API_BASE = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
+const API_URL = `${API_BASE}/api`;
+
 function getLoggedInUser() {
   try {
     return JSON.parse(sessionStorage.getItem("emAxisUser")) || {};
@@ -16,13 +18,19 @@ function getLoggedInUser() {
   }
 }
 
-function getProfilePhoto() {
-  try {
-    return localStorage.getItem("editorProfileImage") || "";
-  } catch {
-    return "";
+const getImageUrl = (image) => {
+  if (!image) return "";
+
+  if (
+    image.startsWith("http://") ||
+    image.startsWith("https://") ||
+    image.startsWith("data:")
+  ) {
+    return image;
   }
-}
+
+  return `${API_BASE}${image.startsWith("/") ? "" : "/"}${image}`;
+};
 
 function getDesignation(role) {
   const normalizedRole = String(role || "").toLowerCase();
@@ -46,7 +54,7 @@ function EditorNavbar() {
 
   const [showMenu, setShowMenu] = useState(false);
   const [user] = useState(getLoggedInUser);
-  const [photo, setPhoto] = useState(getProfilePhoto);
+  const [photo, setPhoto] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
 
   const userName =
@@ -56,6 +64,47 @@ function EditorNavbar() {
     "Editor";
 
   const designation = getDesignation(user.role);
+  const token = user?.token;
+  const userId = user?.id || user?.userId;
+
+  // =========================================
+  // LOAD PROFILE PHOTO FROM DATABASE
+  // =========================================
+
+  const loadProfilePhoto = useCallback(async () => {
+    if (!userId || !token) {
+      setPhoto("");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/editor/profile/${userId}`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to load profile photo."
+        );
+      }
+
+      setPhoto(getImageUrl(result.user?.profile_image));
+    } catch (error) {
+      console.error("Navbar profile photo error:", error);
+    }
+  }, [userId, token]);
+
+  // =========================================
+  // LOAD UNREAD NOTIFICATION COUNT
+  // =========================================
 
   const loadUnreadCount = useCallback(async () => {
     if (!user?.id) {
@@ -82,32 +131,41 @@ function EditorNavbar() {
         list.filter((notification) => !notification.read).length
       );
     } catch (error) {
-      // Keep the last known count if the server is temporarily unavailable.
       console.error("Unable to load notification count:", error);
     }
   }, [user?.id]);
 
+  // =========================================
+  // EFFECTS
+  // =========================================
+
   useEffect(() => {
+    loadProfilePhoto();
     loadUnreadCount();
 
-    // Refresh the count periodically for new notifications.
-    const intervalId = window.setInterval(loadUnreadCount, 15000);
+    const handlePhotoUpdate = () => {
+      loadProfilePhoto();
+    };
 
-    // Refresh when returning to this browser tab.
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        loadProfilePhoto();
         loadUnreadCount();
       }
     };
 
-    // Allow other pages in this app to request an immediate refresh.
     const handleNotificationUpdate = () => {
       loadUnreadCount();
     };
 
-    document.addEventListener(
-      "visibilitychange",
-      handleVisibilityChange
+    const intervalId = window.setInterval(
+      loadUnreadCount,
+      15000
+    );
+
+    window.addEventListener(
+      "editor-profile-photo-updated",
+      handlePhotoUpdate
     );
 
     window.addEventListener(
@@ -115,23 +173,38 @@ function EditorNavbar() {
       handleNotificationUpdate
     );
 
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange
+    );
+
     return () => {
       window.clearInterval(intervalId);
 
-      document.removeEventListener(
-        "visibilitychange",
-        handleVisibilityChange
+      window.removeEventListener(
+        "editor-profile-photo-updated",
+        handlePhotoUpdate
       );
 
       window.removeEventListener(
         "editor-notifications-updated",
         handleNotificationUpdate
       );
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
     };
-  }, [loadUnreadCount]);
+  }, [loadProfilePhoto, loadUnreadCount]);
+
+  // =========================================
+  // NAVIGATION
+  // =========================================
 
   const handleLogout = () => {
     sessionStorage.removeItem("emAxisUser");
+    localStorage.removeItem("editorProfileImage");
     navigate("/", { replace: true });
   };
 
@@ -145,14 +218,20 @@ function EditorNavbar() {
     loadUnreadCount();
   };
 
+  // =========================================
+  // JSX
+  // =========================================
+
   return (
     <header className="editor-navbar">
+
       <div className="editor-navbar-brand">
         <img src={logo1} alt="EM-AXIS Logo" />
         <span>EM-AXIS</span>
       </div>
 
       <div className="editor-navbar-actions">
+
         <button
           type="button"
           className="editor-notification-btn"
@@ -176,6 +255,7 @@ function EditorNavbar() {
         <div className="editor-navbar-divider" />
 
         <div className="editor-profile-container">
+
           <button
             type="button"
             className="editor-profile-btn"
@@ -183,7 +263,11 @@ function EditorNavbar() {
             aria-expanded={showMenu}
             aria-label="Open profile menu"
           >
-            <span className="editor-profile-avatar">
+
+            {/* NAVBAR PROFILE PHOTO */}
+
+            <span className="editor-navbar-avatar">
+
               {photo ? (
                 <img
                   src={photo}
@@ -191,8 +275,11 @@ function EditorNavbar() {
                   onError={() => setPhoto("")}
                 />
               ) : (
-                <span className="editor-default-avatar">👤</span>
+                <span className="editor-default-avatar">
+                  👤
+                </span>
               )}
+
             </span>
 
             <span className="editor-profile-details">
@@ -206,10 +293,12 @@ function EditorNavbar() {
             </span>
 
             <span className="editor-dropdown-arrow">▾</span>
+
           </button>
 
           {showMenu && (
             <div className="editor-profile-menu">
+
               <button type="button" onClick={openProfile}>
                 My Profile
               </button>
@@ -217,8 +306,10 @@ function EditorNavbar() {
               <button type="button" onClick={handleLogout}>
                 Logout
               </button>
+
             </div>
           )}
+
         </div>
       </div>
     </header>

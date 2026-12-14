@@ -1,16 +1,17 @@
-
 import React, {
   useCallback,
   useEffect,
   useMemo,
   useState,
 } from "react";
+import { useNavigate } from "react-router-dom";
 
 import "./EditorDashboard.css";
-import RepoBanner from "../../assets/RepoBanner.png";
+import EditorBanner from "../../assets/EditorBanner.png";
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/$/, "");
 
 const periods = ["Weekly", "Monthly"];
 
@@ -23,19 +24,38 @@ const statConfig = [
 ];
 
 const statusConfig = [
-  { label: "Submitted", color: "#2875d7" },
-  { label: "Approved", color: "#23965d" },
-  { label: "Pending", color: "#bd8b17" },
+  { label: "Submitted", color: "#2876e5" },
+  { label: "Approved", color: "#42b883" },
+  { label: "Pending", color: "#e8b83f" },
   { label: "Rejected", color: "#dc424b" },
   { label: "Correction Required", color: "#e08c15" },
-  { label: "Published", color: "#8954c7" },
+  { label: "Published", color: "#873bc5" },
 ];
+
+// =========================================
+// SIX ACTIVITY LINES - NO DRAFT
+// =========================================
 
 const activitySeries = [
   {
     key: "submitted",
     label: "Submitted News",
     color: "#2875d7",
+  },
+  {
+    key: "pending",
+    label: "Pending News",
+    color: "#e8b83f",
+  },
+  {
+    key: "correction_required",
+    label: "Correction Required News",
+    color: "#dc8b18",
+  },
+  {
+    key: "rejected",
+    label: "Rejected News",
+    color: "#dc424b",
   },
   {
     key: "approved",
@@ -46,21 +66,6 @@ const activitySeries = [
     key: "published",
     label: "Published News",
     color: "#8954c7",
-  },
-  {
-    key: "pending",
-    label: "Pending News",
-    color: "#f2a51a",
-  },
-  {
-    key: "correction_required",
-    label: "Correction Required",
-    color: "#e58b24",
-  },
-  {
-    key: "rejected",
-    label: "Rejected News",
-    color: "#dc424b",
   },
 ];
 
@@ -104,25 +109,101 @@ function formatDate(value) {
 }
 
 // =========================================
-// THUMBNAIL URL
+// GET NEWS THUMBNAIL
 // =========================================
 
 function getThumbnailUrl(thumbnail) {
+  if (!thumbnail) return null;
+
+  if (typeof thumbnail === "object") {
+    thumbnail =
+      thumbnail.url ||
+      thumbnail.fileUrl ||
+      thumbnail.path ||
+      thumbnail.location ||
+      thumbnail.filename;
+  }
+
   if (!thumbnail || typeof thumbnail !== "string") {
     return null;
   }
 
-  if (/^https?:\/\//i.test(thumbnail)) {
+  if (/^(https?:\/\/|data:image\/)/i.test(thumbnail)) {
     return thumbnail;
   }
 
-  const cleanPath = thumbnail.replace(/^\/+/, "");
+  const cleanPath = thumbnail.replace(/\\/g, "/").replace(/^\/+/, "");
 
-  const imagePath = cleanPath.startsWith("uploads/")
-    ? cleanPath
-    : `uploads/images/${cleanPath}`;
+  if (cleanPath.startsWith("uploads/")) {
+    return `${API_URL}/${cleanPath}`;
+  }
 
-  return `${API_URL.replace(/\/+$/, "")}/${imagePath}`;
+  return `${API_URL}/uploads/images/${encodeURIComponent(
+    cleanPath.split("/").pop()
+  )}`;
+}
+
+// =========================================
+// GET IMAGE FROM NEWS MEDIA FILES
+// =========================================
+
+function getNewsThumbnail(news) {
+  // First priority: existing thumbnail
+  if (news.thumbnail) {
+    const thumbnailUrl = getThumbnailUrl(news.thumbnail);
+    if (thumbnailUrl) return thumbnailUrl;
+  }
+
+  let mediaFiles = news.media_files;
+
+  // Parse JSON string if required
+  if (typeof mediaFiles === "string") {
+    try {
+      mediaFiles = JSON.parse(mediaFiles);
+    } catch {
+      mediaFiles = [];
+    }
+  }
+
+  if (!mediaFiles) return null;
+
+  let images = [];
+
+  // Object format: { images: [...] }
+  if (!Array.isArray(mediaFiles) && typeof mediaFiles === "object") {
+    images = [
+      ...(Array.isArray(mediaFiles.images)
+        ? mediaFiles.images
+        : []),
+      ...(Array.isArray(mediaFiles.image)
+        ? mediaFiles.image
+        : []),
+    ];
+  }
+
+  // Array format: [{ category: "images", ... }]
+  if (Array.isArray(mediaFiles)) {
+    images = mediaFiles.filter((file) => {
+      const category = (
+        file.category ||
+        file.type ||
+        file.fieldname ||
+        ""
+      ).toLowerCase();
+
+      const mimeType = (file.mimeType || file.mimetype || "").toLowerCase();
+
+      return (
+        category === "images" ||
+        category === "image" ||
+        mimeType.startsWith("image/")
+      );
+    });
+  }
+
+  if (images.length === 0) return null;
+
+  return getThumbnailUrl(images[0]);
 }
 
 // =========================================
@@ -158,6 +239,8 @@ function getActivityValue(item, key) {
 // =========================================
 
 function EditorDashboard() {
+  const navigate = useNavigate();
+
   const [period, setPeriod] = useState("Weekly");
 
   const [editor, setEditor] = useState(null);
@@ -201,7 +284,6 @@ function EditorDashboard() {
           );
         }
 
-        // UI period -> existing backend period values
         const apiPeriod =
           period === "Weekly" ? "Last 7 Days" : "Last 30 Days";
 
@@ -235,9 +317,23 @@ function EditorDashboard() {
             : []
         );
 
+        // SIX STATUS ACTIVITY DATA
+        // Draft intentionally excluded.
+
         setActivityData(
           Array.isArray(data.activity)
-            ? data.activity
+            ? data.activity.map((item) => ({
+                ...item,
+                submitted: Number(item.submitted) || 0,
+                approved: Number(item.approved) || 0,
+                published: Number(item.published) || 0,
+                pending: Number(item.pending) || 0,
+                correction_required:
+                  Number(
+                    item.correction_required ?? item.correction
+                  ) || 0,
+                rejected: Number(item.rejected) || 0,
+              }))
             : []
         );
 
@@ -319,74 +415,57 @@ function EditorDashboard() {
   }, [statusDistribution, distributionTotal]);
 
   // =========================================
-  // LINE CHART DATA
+  // REPORTER-STYLE LINE CHART
   // =========================================
 
-  const chartWidth = 760;
-  const chartHeight = 250;
-
-  const chartPadding = {
-    left: 48,
-    right: 18,
-    top: 24,
-    bottom: 42,
-  };
-
-  const highestActivity = Math.max(
-    0,
-    ...activityData.flatMap((item) =>
-      activitySeries.map((series) =>
-        getActivityValue(item, series.key)
-      )
+  const chartValues = activityData.flatMap((item) =>
+    activitySeries.map((series) =>
+      getActivityValue(item, series.key)
     )
   );
 
-  const maxActivity = Math.max(
-    10,
-    Math.ceil(highestActivity / 5) * 5
-  );
+  const highestActivity = Math.max(10, ...chartValues);
+  const chartMax = Math.ceil(highestActivity / 10) * 10;
 
-  const lineChartData = useMemo(() => {
-    const chartAreaWidth =
-      chartWidth - chartPadding.left - chartPadding.right;
+  const getChartX = (index, length) => {
+    if (length <= 1) return 412;
+    return 42 + (index * 740) / (length - 1);
+  };
 
-    const chartAreaHeight =
-      chartHeight - chartPadding.top - chartPadding.bottom;
+  const getChartY = (value) => {
+    return 190 - (Number(value || 0) / chartMax) * 170;
+  };
 
-    return activitySeries.map((series) => {
-      const points = activityData.map((item, index) => {
-        const value = getActivityValue(item, series.key);
+  const getChartPoints = (key) =>
+    activityData
+      .map((item, index) => {
+        const x = getChartX(index, activityData.length);
+        const y = getChartY(getActivityValue(item, key));
+        return `${x},${y}`;
+      })
+      .join(" ");
 
-        const x =
-          activityData.length <= 1
-            ? chartPadding.left + chartAreaWidth / 2
-            : chartPadding.left +
-              (index / (activityData.length - 1)) *
-                chartAreaWidth;
+  const getActivityDateLabel = (item) => {
+    const rawDate = item.date || item.day || item.label || "";
 
-        const y =
-          chartPadding.top +
-          chartAreaHeight -
-          (value / maxActivity) * chartAreaHeight;
+    if (!rawDate) return "";
 
-        return {
-          x,
-          y,
-          value,
-          date: item.date,
-          index,
-        };
+    const parsedDate = new Date(rawDate);
+
+    if (!Number.isNaN(parsedDate.getTime())) {
+      if (period === "Weekly") {
+        return parsedDate.toLocaleDateString("en-US", {
+          weekday: "short",
+        });
+      }
+
+      return parsedDate.toLocaleDateString("en-US", {
+        day: "2-digit",
       });
+    }
 
-      return {
-        ...series,
-        points,
-        coordinates: points
-          .map((point) => `${point.x},${point.y}`)
-          .join(" "),
-      };
-    });
-  }, [activityData, maxActivity]);
+    return rawDate;
+  };
 
   // =========================================
   // RECENT NEWS SEARCH AND FILTER
@@ -419,12 +498,21 @@ function EditorDashboard() {
   // NAVIGATION
   // =========================================
 
-  const openNews = (newsId) => {
-    window.location.href = `/editor/news/${newsId}`;
+  // Open NewsReview page and pass the selected news record.
+  // NewsReview.jsx reads it using: location.state?.news
+  const openNews = (selectedNews) => {
+    if (!selectedNews?.id) {
+      console.error("Selected news record is missing its ID:", selectedNews);
+      return;
+    }
+
+    navigate("/editor/news-review", {
+      state: { news: selectedNews },
+    });
   };
 
   const openAllNews = () => {
-    window.location.href = "/editor/all-news";
+    navigate("/editor/all-news");
   };
 
   // =========================================
@@ -438,7 +526,7 @@ function EditorDashboard() {
 
       <section className="editor-welcome">
         <img
-          src={RepoBanner}
+          src={EditorBanner}
           alt="EM-AXIS Editor Banner"
           className="editor-welcome-image"
         />
@@ -508,10 +596,17 @@ function EditorDashboard() {
         <div className="editor-panel overview-panel">
 
           <div className="panel-heading">
-            <h2>
-              <span className="activity-heading-icon">▥</span>
-              News Activity
-            </h2>
+            <div>
+              <h2>
+                <span className="activity-heading-icon">▥</span>
+                News Activity
+              </h2>
+
+              <p>
+                Your news activity over the last{" "}
+                {period === "Weekly" ? "7 days" : "30 days"}
+              </p>
+            </div>
 
             <div className="editor-chart-controls">
 
@@ -519,6 +614,7 @@ function EditorDashboard() {
                 {periods.map((item) => (
                   <button
                     key={item}
+                    type="button"
                     className={period === item ? "active" : ""}
                     onClick={() => setPeriod(item)}
                     disabled={loading}
@@ -529,6 +625,7 @@ function EditorDashboard() {
               </div>
 
               <button
+                type="button"
                 className="editor-refresh-btn"
                 onClick={() => fetchDashboard(true)}
                 disabled={loading || refreshing}
@@ -540,14 +637,12 @@ function EditorDashboard() {
             </div>
           </div>
 
-          {/* SIX LINE LEGEND */}
+          {/* SIX LEGENDS - NO DRAFT */}
 
           <div className="chart-legend">
             {activitySeries.map((series) => (
               <span key={series.key}>
-                <i
-                  style={{ background: series.color }}
-                />
+                <i style={{ backgroundColor: series.color }} />
                 {series.label}
               </span>
             ))}
@@ -558,156 +653,127 @@ function EditorDashboard() {
           <div className="editor-line-chart">
 
             {loading ? (
-              <div className="editor-empty-state">
-                <h3>Loading Activity...</h3>
-              </div>
+              <p className="chart-message">
+                Loading news activity...
+              </p>
             ) : activityData.length > 0 ? (
 
               <div className="editor-svg-chart-wrapper">
 
                 <svg
                   className="editor-svg-line-chart"
-                  viewBox="0 0 760 250"
+                  viewBox="0 0 810 245"
+                  preserveAspectRatio="none"
                   role="img"
-                  aria-label="News activity showing six news statuses"
+                  aria-label={`${period} editor news activity chart`}
                 >
 
                   {/* HORIZONTAL GRID LINES */}
 
-                  {[0, 1, 2, 3, 4].map((value) => {
-                    const y = 208 - value * 46;
+                  {[0, 1, 2, 3, 4].map((i) => {
+                    const y = 20 + i * 42.5;
 
-                    const label = Number(
-                      (maxActivity / 4) * value
-                    )
-                      .toFixed(1)
-                      .replace(/\.0$/, "");
+                    const value = Math.round(
+                      chartMax * (1 - i / 4)
+                    );
 
                     return (
-                      <g key={value}>
+                      <g key={`horizontal-${i}`}>
+
                         <line
-                          x1="48"
+                          x1="42"
                           y1={y}
-                          x2="742"
+                          x2="782"
                           y2={y}
-                          stroke="#e9edf3"
+                          stroke="#e5eaf2"
                           strokeWidth="1"
                         />
 
                         <text
-                          x="36"
+                          x="25"
                           y={y + 4}
                           textAnchor="end"
-                          className="line-chart-axis-label"
+                          fill="#718096"
+                          fontSize="12"
                         >
-                          {label}
+                          {value}
                         </text>
+
                       </g>
                     );
                   })}
 
-                  {/* VERTICAL GRID LINES */}
+                  {/* VERTICAL GRID LINES AND DATE LABELS */}
 
                   {activityData.map((item, index) => {
-                    const width =
-                      chartWidth -
-                      chartPadding.left -
-                      chartPadding.right;
-
-                    const x =
-                      activityData.length <= 1
-                        ? 48 + width / 2
-                        : 48 +
-                          (index / (activityData.length - 1)) *
-                            width;
+                    const x = getChartX(
+                      index,
+                      activityData.length
+                    );
 
                     return (
-                      <line
-                        key={`vertical-${index}`}
-                        x1={x}
-                        y1="24"
-                        x2={x}
-                        y2="208"
-                        stroke="#f0f2f6"
-                        strokeWidth="1"
-                      />
+                      <g key={`${item.date}-${index}`}>
+
+                        <line
+                          x1={x}
+                          y1="20"
+                          x2={x}
+                          y2="190"
+                          stroke="#edf0f5"
+                          strokeWidth="1"
+                        />
+
+                        <text
+                          x={x}
+                          y="220"
+                          textAnchor="middle"
+                          fill="#34445c"
+                          fontSize="12"
+                        >
+                          {getActivityDateLabel(item)}
+                        </text>
+
+                      </g>
                     );
                   })}
 
-                  {/* X AXIS */}
+                  {/* SIX ACTIVITY LINES */}
 
-                  <line
-                    x1="48"
-                    y1="208"
-                    x2="742"
-                    y2="208"
-                    stroke="#dce3ed"
-                    strokeWidth="1"
-                  />
-
-                  {/* SIX LINE SERIES */}
-
-                  {lineChartData.map((series) => (
+                  {activitySeries.map((series) => (
                     <g key={series.key}>
 
-                      {/* CONNECTING LINE */}
+                      <polyline
+                        points={getChartPoints(series.key)}
+                        fill="none"
+                        stroke={series.color}
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
 
-                      {series.points.length > 1 && (
-                        <polyline
-                          points={series.coordinates}
-                          fill="none"
-                          stroke={series.color}
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      )}
-
-                      {/* CIRCULAR DATA POINTS */}
-
-                      {series.points.map((point) => (
+                      {activityData.map((item, index) => (
                         <circle
-                          key={`${series.key}-${point.index}`}
-                          cx={point.x}
-                          cy={point.y}
-                          r="4"
+                          key={`${series.key}-${index}`}
+                          cx={getChartX(
+                            index,
+                            activityData.length
+                          )}
+                          cy={getChartY(
+                            getActivityValue(item, series.key)
+                          )}
+                          r="3.5"
                           fill={series.color}
-                          stroke="#ffffff"
-                          strokeWidth="1"
                         >
                           <title>
-                            {series.label}: {point.value} ({point.date})
+                            {series.label}:{" "}
+                            {getActivityValue(item, series.key)}{" "}
+                            ({getActivityDateLabel(item)})
                           </title>
                         </circle>
                       ))}
 
                     </g>
                   ))}
-
-                  {/* WEEKDAY / DATE LABELS */}
-
-                  {activityData.map((item, index) => {
-                    const width = 694;
-
-                    const x =
-                      activityData.length <= 1
-                        ? 395
-                        : 48 +
-                          (index / (activityData.length - 1)) *
-                            width;
-
-                    return (
-                      <text
-                        key={`day-${index}`}
-                        x={x}
-                        y="232"
-                        textAnchor="middle"
-                        className="line-chart-axis-label"
-                      >
-                        {item.date}
-                      </text>
-                    );
-                  })}
 
                 </svg>
 
@@ -742,8 +808,6 @@ function EditorDashboard() {
 
               <div className="editor-donut-layout">
 
-                {/* DONUT */}
-
                 <div
                   className="editor-donut-chart"
                   style={{
@@ -752,11 +816,9 @@ function EditorDashboard() {
                 >
                   <div className="editor-donut-center">
                     <strong>{distributionTotal}</strong>
-                    <span>Total</span>
+                    <span>Total News</span>
                   </div>
                 </div>
-
-                {/* STATUS LEGEND */}
 
                 <div className="distribution-legend">
 
@@ -892,9 +954,7 @@ function EditorDashboard() {
                   filteredNews.map((news) => {
                     const currentStatus = getNewsStatus(news);
 
-                    const thumbnailUrl = getThumbnailUrl(
-                      news.thumbnail
-                    );
+                    const thumbnailUrl = getNewsThumbnail(news);
 
                     return (
                       <tr key={news.id}>
@@ -946,7 +1006,8 @@ function EditorDashboard() {
                         <td>
                           <button
                             className="review-btn"
-                            onClick={() => openNews(news.id)}
+                            type="button"
+                            onClick={() => openNews(news)}
                           >
                             Review
                           </button>
@@ -975,7 +1036,14 @@ function EditorDashboard() {
           </div>
 
           <div className="editor-table-footer">
-            Showing {filteredNews.length} of {recentNews.length} news
+            <span>
+              Showing <strong>{filteredNews.length}</strong> of{" "}
+              <strong>{recentNews.length}</strong> recent news
+            </span>
+
+            <span>
+              Total News: <strong>{statsValues.total}</strong>
+            </span>
           </div>
 
         </div>

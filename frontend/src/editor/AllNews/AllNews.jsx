@@ -33,26 +33,80 @@ const formatDate = (value) => {
     year: "numeric",
   });
 };
+const API_BASE = "http://localhost:5000";
 
-const mapNews = (item) => ({
-  ...item,
-  id: item.id,
-  slug: item.news_slug || item.title || "Untitled News",
-  reporter: item.reporter_name || "Unknown Reporter",
-  reporterId: item.reporter_id,
-  format: item.news_format || item.format || "—",
-  thumbnail:
-    item.thumbnail ||
-    item.thumbnail_url ||
-    item.featured_image ||
-    item.image_url ||
-    item.image ||
-    "",
-  submitted: formatDate(item.created_at),
-  updated: formatDate(item.updated_at),
-  status: item.status || "Pending",
-});
+const parseMediaFiles = (media) => {
+  if (!media) return {};
 
+  if (typeof media === "string") {
+    try {
+      media = JSON.parse(media);
+    } catch {
+      return {};
+    }
+  }
+
+  if (Array.isArray(media)) {
+    return {
+      images: media.filter((file) =>
+        String(file?.mimeType || file?.mimetype || file?.type || "")
+          .toLowerCase()
+          .startsWith("image/")
+      ),
+    };
+  }
+
+  return typeof media === "object" ? media : {};
+};
+
+const getMediaUrl = (file) => {
+  if (!file || typeof file !== "object") return "";
+
+  const value = file.url || file.fileUrl || file.path || file.location || "";
+
+  if (!value) return "";
+
+  if (/^(https?:\/\/|blob:|data:)/i.test(value)) {
+    return value;
+  }
+
+  return `${API_BASE}/${String(value).replace(/^\/+/, "")}`;
+};
+
+const getFirstImage = (mediaFiles) => {
+  const media = parseMediaFiles(mediaFiles);
+  const images = Array.isArray(media.images) ? media.images : [];
+
+  const image = images.find((file) => getMediaUrl(file));
+
+  return image ? getMediaUrl(image) : "";
+};
+const mapNews = (item) => {
+  const mediaFiles = parseMediaFiles(item.media_files);
+
+  return {
+    ...item,
+    id: item.id,
+    slug: item.news_slug || item.title || "Untitled News",
+    reporter: item.reporter_name || "Unknown Reporter",
+    reporterId: item.reporter_id,
+    format: item.news_format || item.format || "—",
+
+    mediaFiles,
+
+    thumbnail:
+      item.thumbnail ||
+      item.thumbnail_url ||
+      item.featured_image ||
+      item.image_url ||
+      item.image ||
+      getFirstImage(mediaFiles),
+
+    submitted: formatDate(item.created_at),
+    updated: formatDate(item.updated_at),
+    status: item.status || "Pending",
+  };
+};
 function AllNews() {
   const navigate = useNavigate();
 
@@ -295,7 +349,7 @@ function AllNews() {
       {/* Main Heading */}
       <section className="all-news-heading">
         <div className="all-news-heading-left">
-          <div className="all-news-main-icon">▤</div>
+          <div className="all-news-main-icon">📰</div>
 
           <div>
             <h1>All News</h1>
@@ -442,7 +496,7 @@ function AllNews() {
       <section className="all-news-table-panel">
         <div className="all-news-table-heading">
           <div className="all-news-table-title">
-            <span className="all-news-table-icon">▤</span>
+            <span className="all-news-table-icon">📰</span>
             <h2>All News</h2>
           </div>
 

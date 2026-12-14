@@ -1,4 +1,4 @@
- 
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import "./Notifications.css";
@@ -148,7 +148,8 @@ const Notifications = () => {
         (activeFilter === "Unread" && !isRead) ||
         (activeFilter === "Read" && isRead);
 
-      const matchesSearch = !query ||
+      const matchesSearch =
+        !query ||
         [
           item.title,
           item.message,
@@ -314,10 +315,15 @@ const Notifications = () => {
 
   return (
     <div className="notifications-page">
+
+      {/* PAGE HEADER */}
       <div className="notifications-header">
-        <div>
-          <p className="notifications-eyebrow">EDITOR WORKSPACE</p>
-          <h1>Notifications</h1>
+        <div className="notifications-heading-content">
+          <div className="notifications-title-row">
+            <div className="notifications-heading-icon">🔔</div>
+            <h1>Notifications</h1>
+          </div>
+
           <p className="notifications-subtitle">
             Stay updated with news submissions and editorial activity.
           </p>
@@ -333,6 +339,7 @@ const Notifications = () => {
         </button>
       </div>
 
+      {/* STATISTICS */}
       <div className="notification-stats">
         <div className="notification-stat-card">
           <div className="stat-icon stat-icon-blue">🔔</div>
@@ -359,6 +366,7 @@ const Notifications = () => {
         </div>
       </div>
 
+      {/* SEARCH AND FILTERS */}
       <div className="notifications-toolbar">
         <div className="notification-tabs">
           {["All", "Unread", "Read"].map((filter) => (
@@ -402,6 +410,7 @@ const Notifications = () => {
         </div>
       </div>
 
+      {/* ERROR MESSAGE */}
       {error && (
         <div className="notification-error" role="alert">
           <span>{error}</span>
@@ -412,6 +421,7 @@ const Notifications = () => {
         </div>
       )}
 
+      {/* NOTIFICATION LIST */}
       <div className="notifications-list">
         <div className="notifications-list-heading">
           <h2>Recent Activity</h2>
@@ -501,6 +511,7 @@ const Notifications = () => {
         )}
       </div>
 
+      {/* NOTIFICATION DETAILS MODAL */}
       {selectedNotification && (
         <div
           className="notification-modal-overlay"

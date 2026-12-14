@@ -530,6 +530,7 @@ function AllNews() {
       <div className="all-news-heading">
         <div>
           <div className="all-news-breadcrumb"></div>
+          <div className="all-news-main-icon">📰</div>
           <h1>All News Management</h1>
           <p>
             Monitor and track all news submissions and editorial activities.

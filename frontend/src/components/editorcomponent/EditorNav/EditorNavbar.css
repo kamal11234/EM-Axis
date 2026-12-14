@@ -19,7 +19,8 @@
   background: #ffffff;
   border-bottom: 1px solid #e9edf3;
   box-sizing: border-box;
-   font-family: "Segoe UI", Arial, sans-serif;  }
+  font-family: "Segoe UI", Arial, sans-serif;
+}
 
 /* =========================================
    BRAND / LOGO
@@ -62,24 +63,87 @@
 ========================================= */
 
 .editor-notification-btn {
-  width: 42px;
-  height: 42px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
+  padding: 0;
 
   border: none;
-  border-radius: 50%;
-  background: #fff0f2;
+  border-radius: 13px;
+  background: #f3edff;
+
   cursor: pointer;
+  overflow: visible;
 
-  display: flex;
-  justify-content: center;
-  align-items: center;
-
-  font-size: 22px;
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
 }
 
 .editor-notification-btn:hover {
-  background: #ffe2e7;
+  background: #e7dcff;
+  transform: translateY(-1px);
+}
+
+.editor-notification-bell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  font-size: 23px;
+  line-height: 1;
+}
+
+/* =========================================
+   NOTIFICATION COUNT BADGE
+========================================= */
+
+.editor-notification-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 10;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+
+  background: #ef3340;
+  color: #ffffff;
+
+  border: 2px solid #ffffff;
+  border-radius: 12px;
+
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+
+  box-shadow: 0 2px 6px rgba(239, 51, 64, 0.3);
+
+  animation: notificationBadgePop 0.2s ease-out;
+}
+
+@keyframes notificationBadgePop {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.5;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 /* =========================================
@@ -113,10 +177,13 @@
   gap: 12px;
 
   padding: 4px 8px;
+
   border: none;
   border-radius: 8px;
   background: transparent;
+
   cursor: pointer;
+  transition: background 0.2s ease;
 }
 
 .editor-profile-btn:hover {
@@ -124,40 +191,59 @@
 }
 
 /* =========================================
-   PROFILE AVATAR / PHOTO
+   NAVBAR PROFILE AVATAR
+   Separate class to prevent CSS conflict
 ========================================= */
 
-.editor-profile-avatar {
-  width: 42px;
-  height: 42px;
+.editor-navbar-avatar {
+  width: 42px !important;
+  height: 42px !important;
+
   min-width: 42px;
-  flex-shrink: 0;
+  max-width: 42px;
+  min-height: 42px;
+  max-height: 42px;
+
+  flex: 0 0 42px;
 
   display: flex;
-  justify-content: center;
   align-items: center;
+  justify-content: center;
 
   overflow: hidden;
   border-radius: 50%;
+
   background: #edf1f6;
   border: 2px solid #e2e8f0;
 
-  font-size: 21px;
   box-sizing: border-box;
 }
 
-.editor-profile-avatar img {
-  width: 100%;
-  height: 100%;
+.editor-navbar-avatar img {
+  width: 100% !important;
+  height: 100% !important;
+
+  min-width: 100%;
+  min-height: 100%;
+
+  max-width: 100%;
+  max-height: 100%;
+
   display: block;
   object-fit: cover;
+  object-position: center;
+
   border-radius: 50%;
 }
 
-.editor-default-avatar {
+.editor-navbar-avatar .editor-default-avatar {
+  width: 100%;
+  height: 100%;
+
   display: flex;
   align-items: center;
   justify-content: center;
+
   font-size: 21px;
   line-height: 1;
 }
@@ -227,8 +313,8 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  box-shadow: 0 8px 24px #00000015;
 
+  box-shadow: 0 8px 24px #00000015;
   box-sizing: border-box;
 }
 
@@ -238,12 +324,15 @@
   padding: 11px;
 
   text-align: left;
+
   border: none;
   border-radius: 5px;
 
   background: transparent;
   color: #263449;
+
   cursor: pointer;
+  font-family: inherit;
   font-size: 13px;
 }
 
@@ -278,9 +367,17 @@
   }
 
   .editor-notification-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     font-size: 19px;
+  }
+
+  .editor-notification-count {
+    top: -5px;
+    right: -5px;
+    min-width: 20px;
+    height: 20px;
+    font-size: 10px;
   }
 
   .editor-navbar-divider {
@@ -292,10 +389,16 @@
     padding: 4px;
   }
 
-  .editor-profile-avatar {
-    width: 36px;
-    height: 36px;
+  .editor-navbar-avatar {
+    width: 36px !important;
+    height: 36px !important;
+
     min-width: 36px;
+    max-width: 36px;
+    min-height: 36px;
+    max-height: 36px;
+
+    flex-basis: 36px;
   }
 
   .editor-profile-details {
@@ -345,106 +448,5 @@
   .editor-profile-name {
     max-width: 76px;
     font-size: 11px;
-  }
-}
-
-
-/* ==========================================
-   EDITOR NAVBAR NOTIFICATION COUNT
-========================================== */
-
-.editor-notification-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  padding: 0;
-  border: none;
-  border-radius: 13px;
-  background: #f3edff;
-  cursor: pointer;
-  overflow: visible;
-  transition: background 0.2s ease, transform 0.2s ease;
-}
-
-.editor-notification-btn:hover {
-  background: #e7dcff;
-  transform: translateY(-1px);
-}
-
-.editor-notification-bell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 23px;
-  line-height: 1;
-}
-
-/* Red unread notification badge */
-.editor-notification-count {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  z-index: 10;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  min-width: 22px;
-  height: 22px;
-  padding: 0 5px;
-
-  background: #ef3340;
-  color: #ffffff;
-
-  border: 2px solid #ffffff;
-  border-radius: 50%;
-
-  font-family: "Segoe UI", Arial, sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-  white-space: nowrap;
-
-  box-shadow: 0 2px 6px rgba(239, 51, 64, 0.3);
-  animation: notificationBadgePop 0.2s ease-out;
-}
-
-/* Wider badge for 2+ digits */
-.editor-notification-count {
-  min-width: 22px;
-  border-radius: 12px;
-}
-
-/* Badge animation */
-@keyframes notificationBadgePop {
-  0% {
-    transform: scale(0.65);
-    opacity: 0.5;
-  }
-
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-/* Mobile adjustment */
-@media (max-width: 480px) {
-  .editor-notification-btn {
-    width: 40px;
-    height: 40px;
-  }
-
-  .editor-notification-count {
-    top: -5px;
-    right: -5px;
-    min-width: 20px;
-    height: 20px;
-    font-size: 10px;
   }
 }

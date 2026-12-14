@@ -1,5 +1,4 @@
-
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -56,7 +55,13 @@ function getDateValue(value) {
   if (!value) return "";
 
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 }
 
 function getResponseArray(data, key) {
@@ -74,8 +79,6 @@ function createSlug(value) {
     .replace(/^-|-$/g, "") || "untitled-news";
 }
 
-
-
 function getNewsThumbnail(item) {
   let mediaFiles = item.media_files || item.mediaFiles;
 
@@ -91,7 +94,6 @@ function getNewsThumbnail(item) {
     ? mediaFiles.images
     : [];
 
-  // Find the first image having a valid uploaded URL.
   const validImage = images.find((image) => {
     if (image && typeof image === "object") {
       return Boolean(image.url || image.filename || image.path);
@@ -117,7 +119,10 @@ function getNewsThumbnail(item) {
     }
 
     if (imageUrl) {
-      if (/^https?:\/\//i.test(imageUrl) || imageUrl.startsWith("data:")) {
+      if (
+        /^https?:\/\//i.test(imageUrl) ||
+        imageUrl.startsWith("data:")
+      ) {
         return imageUrl;
       }
 
@@ -146,7 +151,6 @@ function getNewsThumbnail(item) {
 
   return `${API_URL}${fallback.startsWith("/") ? "" : "/"}${fallback}`;
 }
-
 
 function normalizeNews(item, isDraft = false) {
   const title =
@@ -241,7 +245,9 @@ function Dashboard() {
     left: 0,
   });
 
-  // Load reporter news and drafts from backend.
+  const [chartPeriod, setChartPeriod] = useState("Weekly");
+
+  // LOAD REPORTER NEWS AND DRAFTS
   useEffect(() => {
     let cancelled = false;
 
@@ -308,7 +314,7 @@ function Dashboard() {
     };
   }, [reporterId]);
 
-  // Load notifications from backend.
+  // LOAD NOTIFICATIONS
   useEffect(() => {
     let cancelled = false;
 
@@ -355,7 +361,7 @@ function Dashboard() {
     };
   }, [reporterId]);
 
-  // Close the three-dot menu when clicking outside it.
+  // CLOSE THREE DOT MENU
   useEffect(() => {
     function handleOutsideClick(event) {
       if (
@@ -391,6 +397,7 @@ function Dashboard() {
     });
   }, [drafts, news]);
 
+  // STATUS COUNTS
   const statusCounts = useMemo(() => {
     const count = (name) =>
       allNews.filter(
@@ -408,6 +415,7 @@ function Dashboard() {
     };
   }, [allNews]);
 
+  // FILTER NEWS
   const filteredNews = useMemo(() => {
     const search = searchText.toLowerCase().trim();
 
@@ -521,59 +529,168 @@ function Dashboard() {
     return formatDate(value);
   };
 
-  // Build chart values from the actual news records received from backend.
-  const weeklyChart = useMemo(() => {
-    const days = [];
+  // ==========================================
+  // NEWS ACTIVITY CHART - WEEKLY / MONTHLY
+  // ==========================================
 
-    for (let i = 6; i >= 0; i -= 1) {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - i);
+  const activityChart = useMemo(() => {
+    const today = new Date();
+    const chartItems = [];
 
-      const key = date.toISOString().slice(0, 10);
+    // Weekly chart: last 7 days
+    if (chartPeriod === "Weekly") {
+      for (let i = 6; i >= 0; i -= 1) {
+        const date = new Date();
+        date.setHours(0, 0, 0, 0);
+        date.setDate(today.getDate() - i);
 
-      const submitted = allNews.filter(
-        (item) => getDateValue(item.submittedDate) === key
-      ).length;
+        const key = getDateValue(date);
 
-      const published = allNews.filter(
-        (item) =>
-          item.status === "Published" &&
-          getDateValue(item.updatedDate) === key
-      ).length;
+        const submitted = news.filter(
+          (item) => getDateValue(item.submittedDate) === key
+        ).length;
 
-      const approved = allNews.filter(
-        (item) =>
-          item.status === "Approved" &&
-          getDateValue(item.updatedDate) === key
-      ).length;
+        const getStatusCount = (status) =>
+          allNews.filter(
+            (item) =>
+              item.status === status &&
+              getDateValue(item.updatedDate) === key
+          ).length;
 
-      days.push({
-        label: date.toLocaleDateString("en-IN", { weekday: "short" }),
-        submitted,
-        approved,
-        published,
-      });
+        chartItems.push({
+          label: date.toLocaleDateString("en-IN", {
+            weekday: "short",
+          }),
+          submitted,
+          pending: getStatusCount("Pending"),
+          draft: getStatusCount("Draft"),
+          correctionRequired: getStatusCount("Correction Required"),
+          rejected: getStatusCount("Rejected"),
+          approved: getStatusCount("Approved"),
+          published: getStatusCount("Published"),
+        });
+      }
+    } else {
+      // Monthly chart: current month + previous 5 months
+      for (let i = 5; i >= 0; i -= 1) {
+        const date = new Date(
+          today.getFullYear(),
+          today.getMonth() - i,
+          1
+        );
+
+        const year = date.getFullYear();
+        const month = date.getMonth();
+
+        const isSameMonth = (value) => {
+          if (!value) return false;
+
+          const itemDate = new Date(value);
+
+          return (
+            !Number.isNaN(itemDate.getTime()) &&
+            itemDate.getFullYear() === year &&
+            itemDate.getMonth() === month
+          );
+        };
+
+        const submitted = news.filter(
+          (item) => isSameMonth(item.submittedDate)
+        ).length;
+
+        const getStatusCount = (status) =>
+          allNews.filter(
+            (item) =>
+              item.status === status && isSameMonth(item.updatedDate)
+          ).length;
+
+        chartItems.push({
+          label: date.toLocaleDateString("en-IN", {
+            month: "short",
+          }),
+          submitted,
+          pending: getStatusCount("Pending"),
+          draft: getStatusCount("Draft"),
+          correctionRequired: getStatusCount("Correction Required"),
+          rejected: getStatusCount("Rejected"),
+          approved: getStatusCount("Approved"),
+          published: getStatusCount("Published"),
+        });
+      }
     }
 
-    return days;
-  }, [allNews]);
+    return chartItems;
+  }, [news, allNews, chartPeriod]);
 
-  const maxChartValue = Math.max(
-    1,
-    ...weeklyChart.map((day) =>
-      Math.max(day.submitted, day.approved, day.published)
-    )
-  );
+  const chartValues = activityChart.flatMap((item) => [
+    item.submitted,
+    item.pending,
+    item.draft,
+    item.correctionRequired,
+    item.rejected,
+    item.approved,
+    item.published,
+  ]);
 
-  const linePoints = (key) =>
-    weeklyChart
-      .map((day, index) => {
-        const x = 30 + index * 55;
-        const y = 150 - (day[key] / maxChartValue) * 120;
-        return `${x},${y}`;
-      })
+  const maxChartValue = Math.max(10, ...chartValues);
+  const chartMax = Math.ceil(maxChartValue / 10) * 10;
+
+  const getChartX = (index, length) =>
+    length <= 1 ? 412 : 42 + (index * 740) / (length - 1);
+
+  const getChartY = (value) =>
+    165 - (Number(value || 0) / chartMax) * 150;
+
+  const getChartPoints = (key) =>
+    activityChart
+      .map(
+        (item, index) =>
+          `${getChartX(index, activityChart.length)},${getChartY(item[key])}`
+      )
       .join(" ");
+
+  // Seven chart lines
+  const chartLines = [
+    {
+      key: "submitted",
+      label: "Submitted",
+      color: "#2876e5",
+    },
+    {
+      key: "pending",
+      label: "Pending",
+      color: "#e8b83f",
+    },
+    {
+      key: "draft",
+      label: "Draft",
+      color: "#788393",
+    },
+    {
+      key: "correctionRequired",
+      label: "Correction Required",
+      color: "#e08c15",
+    },
+    {
+      key: "rejected",
+      label: "Rejected",
+      color: "#dc424b",
+    },
+    {
+      key: "approved",
+      label: "Approved",
+      color: "#42b883",
+    },
+    {
+      key: "published",
+      label: "Published",
+      color: "#873bc5",
+    },
+  ];
+
+  // ==========================================
+  // NEWS STATUS DONUT CHART
+  // ==========================================
 
   const donutTotal =
     statusCounts.Published +
@@ -686,99 +803,148 @@ function Dashboard() {
 
       {/* ANALYTICS */}
       <section className="dashboard-analytics-grid">
+
+        {/* NEWS ACTIVITY LINE CHART */}
         <article className="dashboard-panel activity-panel">
           <div className="panel-heading">
             <div>
               <h2>News Activity</h2>
-              <p>Your news activity over the last 7 days</p>
+              <p>
+                {chartPeriod === "Weekly"
+                  ? "Your news activity over the last 7 days"
+                  : "Your news activity over the last 6 months"}
+              </p>
             </div>
-            <span className="panel-period">Last 7 days</span>
+
+            <div className="period-switch">
+              <button
+                type="button"
+                className={chartPeriod === "Weekly" ? "active" : ""}
+                onClick={() => setChartPeriod("Weekly")}
+              >
+                Weekly
+              </button>
+
+              <button
+                type="button"
+                className={chartPeriod === "Monthly" ? "active" : ""}
+                onClick={() => setChartPeriod("Monthly")}
+              >
+                Monthly
+              </button>
+            </div>
           </div>
 
-          {loadingNews ? (
-            <div className="chart-empty">Loading activity...</div>
-          ) : allNews.length === 0 ? (
-            <div className="chart-empty">Your activity will appear here.</div>
-          ) : (
-            <>
-              <div className="activity-legend">
-                <span><i className="legend-submitted" /> Submitted</span>
-                <span><i className="legend-approved" /> Approved</span>
-                <span><i className="legend-published" /> Published</span>
-              </div>
+          {/* SEVEN STATUS LEGENDS */}
+          <div className="chart-legend">
+            {chartLines.map((line) => (
+              <span key={line.key}>
+                <i style={{ backgroundColor: line.color }}></i>
+                {line.label} News
+              </span>
+            ))}
+          </div>
 
-              <div className="line-chart-wrap">
-                <svg
-                  className="activity-chart"
-                  viewBox="0 0 390 180"
-                  role="img"
-                  aria-label="News activity chart for the last seven days"
-                >
-                  {[30, 70, 110, 150].map((y) => (
-                    <line
-                      key={y}
-                      x1="25"
-                      y1={y}
-                      x2="365"
-                      y2={y}
-                      className="chart-grid-line"
+          <div className="line-chart">
+            {loadingNews ? (
+              <p className="chart-message">Loading news activity...</p>
+            ) : allNews.length === 0 ? (
+              <p className="chart-message">
+                No news activity available.
+              </p>
+            ) : (
+              <svg
+                viewBox="0 0 810 205"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={`${chartPeriod} reporter news activity chart`}
+              >
+                {/* Horizontal grid lines and Y-axis values */}
+                {[0, 1, 2, 3, 4].map((i) => {
+                  const y = 15 + i * 37.5;
+                  const value = Math.round(chartMax * (1 - i / 4));
+
+                  return (
+                    <g key={`horizontal-${i}`}>
+                      <line
+                        x1="42"
+                        y1={y}
+                        x2="782"
+                        y2={y}
+                        stroke="#e5eaf2"
+                        strokeWidth="1"
+                      />
+
+                      <text
+                        x="25"
+                        y={y + 4}
+                        textAnchor="end"
+                        fill="#718096"
+                        fontSize="12"
+                      >
+                        {value}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* Vertical grid lines and X-axis labels */}
+                {activityChart.map((item, index) => {
+                  const x = getChartX(index, activityChart.length);
+
+                  return (
+                    <g key={`${item.label}-${index}`}>
+                      <line
+                        x1={x}
+                        y1="15"
+                        x2={x}
+                        y2="165"
+                        stroke="#edf0f5"
+                        strokeWidth="1"
+                      />
+
+                      <text
+                        x={x}
+                        y="190"
+                        textAnchor="middle"
+                        fill="#34445c"
+                        fontSize="12"
+                      >
+                        {item.label}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* ALL SEVEN ACTIVITY LINES */}
+                {chartLines.map((line) => (
+                  <g key={line.key}>
+                    <polyline
+                      points={getChartPoints(line.key)}
+                      fill="none"
+                      stroke={line.color}
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                     />
-                  ))}
 
-                  <polyline
-                    points={linePoints("submitted")}
-                    className="chart-line-submitted"
-                  />
-                  <polyline
-                    points={linePoints("approved")}
-                    className="chart-line-approved"
-                  />
-                  <polyline
-                    points={linePoints("published")}
-                    className="chart-line-published"
-                  />
-
-                  {weeklyChart.map((day, index) => {
-                    const x = 30 + index * 55;
-                    const ySubmitted =
-                      150 - (day.submitted / maxChartValue) * 120;
-                    const yApproved =
-                      150 - (day.approved / maxChartValue) * 120;
-                    const yPublished =
-                      150 - (day.published / maxChartValue) * 120;
-
-                    return (
-                      <g key={`${day.label}-${index}`}>
-                        <circle
-                          cx={x}
-                          cy={ySubmitted}
-                          r="3.5"
-                          className="chart-dot-submitted"
-                        />
-                        <circle
-                          cx={x}
-                          cy={yApproved}
-                          r="3.5"
-                          className="chart-dot-approved"
-                        />
-                        <circle
-                          cx={x}
-                          cy={yPublished}
-                          r="3.5"
-                          className="chart-dot-published"
-                        />
-                        <text x={x} y="173" textAnchor="middle">
-                          {day.label}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            </>
-          )}
+                    {activityChart.map((item, index) => (
+                      <circle
+                        key={`${line.key}-${index}`}
+                        cx={getChartX(index, activityChart.length)}
+                        cy={getChartY(item[line.key])}
+                        r="3.5"
+                        fill={line.color}
+                      />
+                    ))}
+                  </g>
+                ))}
+              </svg>
+            )}
+          </div>
         </article>
 
+        {/* NEWS STATUS OVERVIEW */}
         <article className="dashboard-panel status-overview-panel">
           <div className="panel-heading">
             <div>
@@ -799,12 +965,35 @@ function Dashboard() {
               </div>
 
               <div className="donut-legend">
-                <div><i className="legend-published" /> Published <b>{statusCounts.Published}</b></div>
-                <div><i className="legend-pending" /> Pending <b>{statusCounts.Pending}</b></div>
-                <div><i className="legend-approved" /> Approved <b>{statusCounts.Approved}</b></div>
-                <div><i className="legend-rejected" /> Rejected <b>{statusCounts.Rejected}</b></div>
-                <div><i className="legend-draft" /> Draft <b>{statusCounts.Draft}</b></div>
-                <div><i className="legend-correction" /> Correction Required <b>{statusCounts["Correction Required"]}</b></div>
+                <div>
+                  <i className="legend-published" />
+                  Published <b>{statusCounts.Published}</b>
+                </div>
+
+                <div>
+                  <i className="legend-pending" />
+                  Pending <b>{statusCounts.Pending}</b>
+                </div>
+
+                <div>
+                  <i className="legend-approved" />
+                  Approved <b>{statusCounts.Approved}</b>
+                </div>
+
+                <div>
+                  <i className="legend-rejected" />
+                  Rejected <b>{statusCounts.Rejected}</b>
+                </div>
+
+                <div>
+                  <i className="legend-draft" />
+                  Draft <b>{statusCounts.Draft}</b>
+                </div>
+
+                <div>
+                  <i className="legend-correction" />
+                  Correction Required <b>{statusCounts["Correction Required"]}</b>
+                </div>
               </div>
             </div>
           )}
@@ -862,7 +1051,9 @@ function Dashboard() {
               >
                 <option value="All">All Categories</option>
                 {NEWS_FORMATS.map((format) => (
-                  <option value={format} key={format}>{format}</option>
+                  <option value={format} key={format}>
+                    {format}
+                  </option>
                 ))}
               </select>
             </label>
@@ -960,7 +1151,6 @@ function Dashboard() {
 
                   return (
                     <tr key={menuId}>
-                      {/* UPDATED NEWS ID STYLE */}
                       <td>
                         <span className="news-id-badge">
                           {item.displayId ?? "—"}
@@ -974,11 +1164,16 @@ function Dashboard() {
                               src={item.thumbnail}
                               alt={item.title || "News thumbnail"}
                               loading="lazy"
-                             onError={(event) => {
-                              console.error("THUMBNAIL ERROR:", event.currentTarget.src);
-                              event.currentTarget.style.display = "none";
-                              event.currentTarget.parentElement.classList.add("thumbnail-placeholder");
-                            }}
+                              onError={(event) => {
+                                console.error(
+                                  "THUMBNAIL ERROR:",
+                                  event.currentTarget.src
+                                );
+                                event.currentTarget.style.display = "none";
+                                event.currentTarget.parentElement.classList.add(
+                                  "thumbnail-placeholder"
+                                );
+                              }}
                             />
                           ) : (
                             <span>▧</span>
@@ -1102,11 +1297,17 @@ function Dashboard() {
         </div>
 
         {loadingNotifications ? (
-          <div className="notification-empty">Loading notifications...</div>
+          <div className="notification-empty">
+            Loading notifications...
+          </div>
         ) : notificationError ? (
-          <div className="notification-empty">{notificationError}</div>
+          <div className="notification-empty">
+            {notificationError}
+          </div>
         ) : notifications.length === 0 ? (
-          <div className="notification-empty">No notifications yet.</div>
+          <div className="notification-empty">
+            No notifications yet.
+          </div>
         ) : (
           <div className="reporter-notification-list">
             {notifications.slice(0, 4).map((item, index) => (
@@ -1117,6 +1318,7 @@ function Dashboard() {
                 key={item.id || item.notification_id || index}
               >
                 <span className="notification-check">✓</span>
+
                 <div>
                   <h3>{getNotificationTitle(item)}</h3>
                   <p>{getNotificationMessage(item)}</p>

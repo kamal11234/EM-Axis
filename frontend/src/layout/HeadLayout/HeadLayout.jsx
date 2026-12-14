@@ -8,7 +8,9 @@ function HeadLayout({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const isDashboard = location.pathname === "/channel-head/dashboard";
+  // Dashboard par Back Arrow nahi dikhana
+  const isDashboard =
+    location.pathname === "/channel-head/dashboard";
 
   const handleBack = () => {
     if (window.history.length > 1 && location.key !== "default") {
@@ -25,17 +27,15 @@ function HeadLayout({ children }) {
 
       <main className="head-main">
         {!isDashboard && (
-          <div className="page-back-arrow-wrapper">
-            <button
-              type="button"
-              className="page-back-arrow"
-              onClick={handleBack}
-              aria-label="Go back"
-              title="Go back"
-            >
-              ←
-            </button>
-          </div>
+          <button
+            type="button"
+            className="head-back-button"
+            onClick={handleBack}
+            aria-label="Go back"
+            title="Go back"
+          >
+            ←
+          </button>
         )}
 
         {children}

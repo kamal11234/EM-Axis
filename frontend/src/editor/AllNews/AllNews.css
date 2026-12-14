@@ -63,14 +63,15 @@
 }
 
 .all-news-main-icon {
-  flex: 0 0 56px;
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
-  background: #2672D8;
-  color: #ffffff;
-  font-size: 25px;
-  box-shadow: 0 4px 10px rgba(38, 114, 216, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #e5edff;
+  font-size: 27px;
 }
 
 .all-news-heading h1 {

@@ -4,10 +4,15 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import "./NewsReview.css";
 
-const API_URL = (
+const API_BASE = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/+$/, "") + "/api/news";
+).replace(/\/+$/, "");
 
+const API_URL = `${API_BASE}/api/news`;
+
+// =====================================
+// DATE FORMAT
+// =====================================
 const formatDate = (value) => {
   if (!value) return "—";
 
@@ -23,13 +28,122 @@ const formatDate = (value) => {
   });
 };
 
-const getFileUrl = (file) =>
-  typeof file === "string" ? file : file?.url || file?.path || "";
+// =====================================
+// SAFE SESSION DATA
+// =====================================
+const getSessionData = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
+  } catch (error) {
+    console.error("Session parsing error:", error);
+    return {};
+  }
+};
 
+// =====================================
+// PARSE MEDIA FILES
+// =====================================
+const parseMediaFiles = (media) => {
+  if (!media) return {};
+
+  if (typeof media === "string") {
+    try {
+      media = JSON.parse(media);
+    } catch (error) {
+      console.error("Media JSON parsing error:", error);
+      return {};
+    }
+  }
+
+  if (Array.isArray(media)) {
+    const grouped = {
+      images: [],
+      video: [],
+      audio: [],
+      documents: [],
+    };
+
+    media.forEach((file) => {
+      const mime = String(
+        file?.mimeType || file?.mimetype || file?.type || ""
+      ).toLowerCase();
+
+      if (mime.startsWith("image/")) grouped.images.push(file);
+      else if (mime.startsWith("video/")) grouped.video.push(file);
+      else if (mime.startsWith("audio/")) grouped.audio.push(file);
+      else grouped.documents.push(file);
+    });
+
+    return grouped;
+  }
+
+  return typeof media === "object" ? media : {};
+};
+
+// =====================================
+// GET FILE URL
+// =====================================
+const getFileUrl = (file, category) => {
+  if (!file) return "";
+
+  if (typeof file === "string") {
+    if (/^(https?:\/\/|blob:|data:)/i.test(file)) {
+      return file;
+    }
+
+    return `${API_BASE}/${file.replace(/^\/+/, "")}`;
+  }
+
+  const savedUrl = file.url || file.fileUrl;
+
+  if (savedUrl) {
+    if (/^(https?:\/\/|blob:|data:)/i.test(savedUrl)) {
+      return savedUrl;
+    }
+
+    return `${API_BASE}/${String(savedUrl).replace(/^\/+/, "")}`;
+  }
+
+  if (file.path || file.location) {
+    let savedPath = String(file.path || file.location).replace(/\\/g, "/");
+
+    const uploadsIndex = savedPath.toLowerCase().lastIndexOf("/uploads/");
+
+    if (uploadsIndex !== -1) {
+      savedPath = savedPath.substring(uploadsIndex + 1);
+    } else if (savedPath.toLowerCase().startsWith("uploads/")) {
+      // Already contains uploads folder
+    } else if (!savedPath.startsWith("/")) {
+      savedPath = `uploads/${savedPath}`;
+    }
+
+    return `${API_BASE}/${savedPath.replace(/^\/+/, "")}`;
+  }
+
+  if (file.filename) {
+    return `${API_BASE}/uploads/${category}/${encodeURIComponent(
+      file.filename
+    )}`;
+  }
+
+  return "";
+};
+
+// =====================================
+// GET FILE NAME
+// =====================================
 const getFileName = (file, fallback) => {
-  if (typeof file === "object" && file?.name) return file.name;
+  if (typeof file === "object" && file) {
+    return (
+      file.originalname ||
+      file.originalName ||
+      file.name ||
+      file.filename ||
+      fallback
+    );
+  }
 
-  const url = getFileUrl(file);
+  const url = typeof file === "string" ? file : "";
 
   if (url) {
     try {
@@ -42,6 +156,9 @@ const getFileName = (file, fallback) => {
   return fallback;
 };
 
+// =====================================
+// RESPONSE HANDLER
+// =====================================
 const getResponseData = async (response) => {
   try {
     return await response.json();
@@ -50,7 +167,10 @@ const getResponseData = async (response) => {
   }
 };
 
-export default function NewsReview() {
+// =====================================
+// COMPONENT
+// =====================================
+function NewsReview() {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -59,19 +179,38 @@ export default function NewsReview() {
   // =====================================
   // CURRENT EDITOR DETAILS
   // =====================================
-  const savedUser = JSON.parse(
-    sessionStorage.getItem("emAxisUser") || "{}"
-  );
-
+  const savedUser = getSessionData();
   const currentUser = savedUser.user || savedUser;
+
   const editorId = Number(currentUser.id);
 
+  // Supports token stored at either session object level.
+  const token =
+    savedUser.token ||
+    currentUser.token ||
+    savedUser.accessToken ||
+    currentUser.accessToken ||
+    "";
+
+  const authHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${token}`,
+    }),
+    [token]
+  );
+
+  // =====================================
+  // STATES
+  // =====================================
   const [news, setNews] = useState(selectedNews);
   const [status, setStatus] = useState(selectedNews?.status || "Pending");
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [activeMedia, setActiveMedia] = useState("images");
   const [selectedFile, setSelectedFile] = useState(0);
+
   const [showDialog, setShowDialog] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -87,8 +226,24 @@ export default function NewsReview() {
         setLoading(true);
         setError("");
 
-        const response = await fetch(API_URL);
+        if (!token) {
+          throw new Error("Authentication token not found. Please login again.");
+        }
+
+        const response = await fetch(API_URL, {
+          method: "GET",
+          headers: {
+            ...authHeaders,
+          },
+        });
+
         const result = await getResponseData(response);
+
+        if (response.status === 401 || response.status === 403) {
+          throw new Error(
+            result.message || "Authentication failed. Please login again."
+          );
+        }
 
         if (!response.ok || !result.success) {
           throw new Error(result.message || "Unable to load news.");
@@ -133,27 +288,30 @@ export default function NewsReview() {
     return () => {
       cancelled = true;
     };
-  }, [selectedNews?.id]);
+  }, [selectedNews?.id, token, authHeaders]);
 
   // =====================================
   // MEDIA FILES
   // =====================================
   const mediaFiles = useMemo(() => {
-    const files = news?.media_files || {};
+    const files = parseMediaFiles(news?.media_files);
 
     const normalize = (items, type) =>
       (Array.isArray(items) ? items : []).map((file, index) => ({
         original: file,
-        url: getFileUrl(file),
+        url: getFileUrl(file, type),
         name: getFileName(file, `${type} ${index + 1}`),
         type,
       }));
 
     return {
-      images: normalize(files.images, "Image"),
-      video: normalize(files.video, "Video"),
-      audio: normalize(files.audio, "Audio"),
-      documents: normalize(files.documents, "Document"),
+      images: normalize(files.images, "images"),
+      video: normalize(files.video || files.videos, "video"),
+      audio: normalize(files.audio, "audio"),
+      documents: normalize(
+        files.documents || files.document,
+        "documents"
+      ),
     };
   }, [news]);
 
@@ -177,7 +335,11 @@ export default function NewsReview() {
       return false;
     }
 
-    // Validate editor ID
+    if (!token) {
+      toast.error("Authentication token not found. Please login again.");
+      return false;
+    }
+
     if (!Number.isInteger(editorId) || editorId <= 0) {
       toast.error("Editor ID not found. Please login again.");
       return false;
@@ -191,6 +353,7 @@ export default function NewsReview() {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
+          ...authHeaders,
         },
         body: JSON.stringify({
           status: nextStatus,
@@ -200,6 +363,12 @@ export default function NewsReview() {
       });
 
       const result = await getResponseData(response);
+
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          result.message || "Authentication failed. Please login again."
+        );
+      }
 
       if (!response.ok || !result.success) {
         throw new Error(result.message || "Unable to update news status.");
@@ -359,6 +528,7 @@ export default function NewsReview() {
   const title = news.news_slug || news.title || "Untitled News";
   const submissionDate = formatDate(news.created_at);
   const updatedDate = formatDate(news.updated_at);
+
   const isFinal = ["Rejected", "Published"].includes(status);
 
   // =====================================
@@ -373,10 +543,6 @@ export default function NewsReview() {
           </div>
 
           <div className="ndr-banner-copy">
-            <span className="ndr-eyebrow">
-              EDITOR WORKSPACE / NEWS MANAGEMENT
-            </span>
-
             <h1>News Details &amp; Review</h1>
 
             <p>
@@ -415,6 +581,7 @@ export default function NewsReview() {
 
       <div className="ndr-layout">
         <main className="ndr-main">
+          {/* REPORTER DETAILS */}
           <section className="ndr-card ndr-reporter">
             <div className="ndr-avatar">👤</div>
 
@@ -439,10 +606,13 @@ export default function NewsReview() {
             </div>
           </section>
 
+          {/* NEWS INFORMATION */}
           <section className="ndr-card ndr-information">
             <div className="ndr-section-heading">
               <div>
-                <span className="ndr-section-kicker">SUBMISSION DETAILS</span>
+                <span className="ndr-section-kicker">
+                  SUBMISSION DETAILS
+                </span>
                 <h2>▤ News Information</h2>
               </div>
 
@@ -498,6 +668,7 @@ export default function NewsReview() {
               )}
             </div>
 
+            {/* MEDIA ATTACHMENTS */}
             <div className="ndr-media">
               <div className="ndr-media-heading">
                 <div>
@@ -573,6 +744,12 @@ export default function NewsReview() {
                             className="ndr-preview-image"
                             src={currentFile.url}
                             alt={currentFile.name}
+                            onError={() =>
+                              console.error(
+                                "Image failed to load:",
+                                currentFile.url
+                              )
+                            }
                           />
                         )}
 
@@ -613,6 +790,10 @@ export default function NewsReview() {
                     ) : (
                       <div className="ndr-video-message">
                         <p>File URL is not available.</p>
+                        <small>
+                          Check the saved filename and media path in the
+                          database.
+                        </small>
                       </div>
                     )}
                   </div>
@@ -626,6 +807,7 @@ export default function NewsReview() {
           </section>
         </main>
 
+        {/* RIGHT SIDEBAR */}
         <aside className="ndr-right">
           <section className="ndr-card ndr-lock">
             <div className="ndr-lock-heading">
@@ -642,6 +824,7 @@ export default function NewsReview() {
             <b className="ndr-lock-time">{status}</b>
           </section>
 
+          {/* TIMELINE */}
           <section className="ndr-card ndr-timeline">
             <span className="ndr-section-kicker">ACTIVITY LOG</span>
             <h2>◷ Review Activity Timeline</h2>
@@ -667,6 +850,7 @@ export default function NewsReview() {
             </div>
           </section>
 
+          {/* REVIEW ACTIONS */}
           <section className="ndr-card ndr-actions">
             <span className="ndr-section-kicker">EDITORIAL CONTROLS</span>
             <h2>🛡 Review Actions</h2>
@@ -803,3 +987,5 @@ export default function NewsReview() {
     </div>
   );
 }
+
+export default NewsReview;

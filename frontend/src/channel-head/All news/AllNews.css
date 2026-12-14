@@ -1302,3 +1302,14 @@
     grid-template-columns: 1fr;
   }
 }
+.all-news-main-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #e5edff;
+  font-size: 27px;
+}

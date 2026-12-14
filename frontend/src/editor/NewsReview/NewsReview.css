@@ -1,6 +1,7 @@
+
 /* =========================================
    EM-AXIS - NEWS DETAILS & REVIEW
-   Polished blue-and-white editor theme
+   Clean Blue & White Editor Theme
 ========================================= */
 
 .ndr-page {
@@ -9,7 +10,7 @@
   padding: 25px;
   background: #f1f6fd;
   color: #173e78;
-  font-family: "Segoe UI", Arial, sans-serif;  
+  font-family: "Segoe UI", Arial, sans-serif;
   box-sizing: border-box;
 }
 
@@ -29,7 +30,7 @@
 }
 
 /* =========================================
-   POLISHED PAGE BANNER
+   PAGE HEADER - NO DARK BANNER
 ========================================= */
 
 .ndr-header {
@@ -40,13 +41,13 @@
   display: flex;
   align-items: center;
   gap: 20px;
-  min-height: 145px;
-  padding: 24px 27px;
+  min-height: 100px;
+  padding: 10px 0;
   margin-bottom: 17px;
-  border: 1px solid #d5e5fa;
-  border-radius: 16px;
-  background: linear-gradient(115deg, #ffffff 0%, #edf5ff 58%, #e0edff 100%);
-  box-shadow: 0 4px 16px rgba(32, 73, 129, 0.055);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ndr-banner-icon {
@@ -54,14 +55,13 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 76px;
-  height: 76px;
-  border: 7px solid #e4efff;
-  border-radius: 22px;
-  background: linear-gradient(145deg, #3986ef, #1756b5);
-  color: #ffffff;
-  font-size: 32px;
-  box-shadow: 0 6px 15px rgba(35, 103, 202, 0.17);
+  width: 62px;
+  height: 62px;
+  border: 1px solid #d5e5fa;
+  border-radius: 16px;
+  background: #e4efff;
+  color: #2868ba;
+  font-size: 29px;
 }
 
 .ndr-banner-copy {
@@ -80,10 +80,10 @@
 }
 
 .ndr-banner-copy h1 {
-  margin: 0 0 9px;
+  margin: 0 0 8px;
   color: #153c79;
   font-size: 28px;
-  line-height: 1.25;
+  line-height: 1.3;
   font-weight: 750;
 }
 
@@ -129,6 +129,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  margin-top: 16px;
 }
 
 .ndr-meta > span {
@@ -494,8 +495,8 @@
 }
 
 .ndr-media-item.active {
-  border: 2px solid #4285e8;
   padding: 7px;
+  border: 2px solid #4285e8;
   background: #f2f7ff;
   box-shadow: 0 3px 10px rgba(40, 120, 237, 0.1);
 }
@@ -891,43 +892,11 @@
 }
 
 /* =========================================
-   REJECT / CORRECTION DETAILS
+   HIDE DUPLICATE REJECT / CORRECTION PANEL
 ========================================= */
 
-.ndr-extra h3 {
-  margin: 0 0 15px;
-  color: #294d7e;
-  font-size: 13px;
-}
-
-.ndr-extra > button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid #e0eaf8;
-  border-radius: 8px;
-  background: #f7faff;
-  color: #315f9b;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.ndr-extra > button:hover {
-  border-color: #a9c6ef;
-  background: #edf4ff;
-}
-
-.ndr-extra > small {
-  display: block;
-  margin: 6px 0 0 10px;
-  color: #8094af;
-  font-size: 10px;
+.ndr-extra {
+  display: none !important;
 }
 
 /* =========================================
@@ -965,6 +934,7 @@
     opacity: 0;
     transform: translateY(8px) scale(0.98);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -1102,6 +1072,7 @@
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -1162,7 +1133,7 @@
 }
 
 /* =========================================
-   SMALL TABLET / NARROW CONTENT
+   SMALL TABLET
 ========================================= */
 
 @media (max-width: 900px) {
@@ -1206,14 +1177,13 @@
   .ndr-banner {
     flex-wrap: wrap;
     gap: 13px;
-    padding: 17px;
-    border-radius: 12px;
+    padding: 10px 0;
+    margin-bottom: 14px;
   }
 
   .ndr-banner-icon {
     width: 53px;
     height: 53px;
-    border-width: 4px;
     border-radius: 15px;
     font-size: 24px;
   }
@@ -1410,205 +1380,5 @@
 
   .ndr-section-heading {
     flex-direction: column;
-  }
-}
-
-/* =========================================
-   NEWS REVIEW - POLISHED EDITOR BANNER
-   ========================================= */
-
-.ndr-page .ndr-header {
-  margin-bottom: 24px;
-}
-
-.ndr-page .ndr-banner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  justify-content: space-between;
-  overflow: hidden;
-  min-height: 175px;
-  padding: 30px 34px;
-  border-radius: 22px;
-  color: #fff;
-  background: linear-gradient(115deg, #0b2147 0%, #123b75 55%, #2057a6 100%);
-  box-shadow: 0 12px 30px rgba(22, 57, 105, 0.18);
-}
-
-.ndr-page .ndr-banner::before {
-  content: "";
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  right: 12%;
-  top: -155px;
-  border-radius: 50%;
-  background: rgba(62, 139, 240, 0.2);
-  pointer-events: none;
-}
-
-.ndr-page .ndr-banner::after {
-  content: "EM";
-  position: absolute;
-  right: 28px;
-  bottom: -48px;
-  font-size: 150px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -12px;
-  color: rgba(255, 255, 255, 0.045);
-  pointer-events: none;
-}
-
-.ndr-page .ndr-banner-icon {
-  z-index: 1;
-  display: grid;
-  flex: 0 0 62px;
-  width: 62px;
-  height: 62px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.12);
-  font-size: 30px;
-}
-
-.ndr-page .ndr-banner-copy {
-  z-index: 1;
-  flex: 1;
-  min-width: 0;
-}
-
-.ndr-page .ndr-eyebrow {
-  display: block;
-  margin-bottom: 9px;
-  color: #a9ceff;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.7px;
-}
-
-.ndr-page .ndr-banner-copy h1 {
-  margin: 0;
-  color: #fff;
-  font-size: clamp(25px, 2.4vw, 34px);
-  font-weight: 800;
-  letter-spacing: -0.7px;
-}
-
-.ndr-page .ndr-banner-copy p {
-  margin: 10px 0 0;
-  color: #d3e4ff;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.ndr-page .ndr-back {
-  position: relative;
-  z-index: 2;
-  flex-shrink: 0;
-  padding: 12px 17px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 11px;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.2s ease, transform 0.2s ease;
-}
-
-.ndr-page .ndr-back:hover {
-  transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.ndr-page .ndr-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.ndr-page .ndr-meta > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 10px 14px;
-  border: 1px solid #dce8f8;
-  border-radius: 30px;
-  color: #234d85;
-  background: #fff;
-  font-size: 12px;
-}
-
-.ndr-page .ndr-meta .ndr-status {
-  border-color: #f8df9b;
-  color: #a86600;
-  background: #fff4d7;
-  font-weight: 700;
-}
-
-.ndr-page .ndr-meta .ndr-status.approved {
-  border-color: #b9e7ce;
-  color: #187747;
-  background: #e6f8ee;
-}
-
-.ndr-page .ndr-meta .ndr-status.rejected {
-  border-color: #f5c2c5;
-  color: #bd2735;
-  background: #fff0f1;
-}
-
-.ndr-page .ndr-meta .ndr-status.requires-correction {
-  border-color: #f5d49b;
-  color: #975800;
-  background: #fff6e5;
-}
-
-.ndr-page .ndr-meta .ndr-status.sent-to-output-team {
-  border-color: #c7d8ff;
-  color: #2455a5;
-  background: #edf3ff;
-}
-
-/* Remove duplicate Reject / Correction panel */
-.ndr-page .ndr-extra {
-  display: none !important;
-}
-
-/* Responsive banner */
-@media (max-width: 760px) {
-  .ndr-page .ndr-banner {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 15px;
-    padding: 23px 20px;
-  }
-
-  .ndr-page .ndr-banner-icon {
-    flex-basis: 48px;
-    width: 48px;
-    height: 48px;
-    font-size: 23px;
-  }
-
-  .ndr-page .ndr-banner-copy {
-    flex-basis: calc(100% - 65px);
-  }
-
-  .ndr-page .ndr-banner-copy h1 {
-    font-size: 25px;
-  }
-
-  .ndr-page .ndr-back {
-    margin-left: 63px;
-  }
-
-  .ndr-page .ndr-meta {
-    gap: 8px;
   }
 }

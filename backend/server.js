@@ -1236,6 +1236,9 @@ app.get("/api/users/:id",
 // =====================================
 // EDITOR PROFILE - GET API
 // =====================================
+
+
+
 app.get("/api/editor/profile/:id", async (req, res) => {
   try {
     const userId = validId(req.params.id);
@@ -1247,18 +1250,26 @@ app.get("/api/editor/profile/:id", async (req, res) => {
       });
     }
 
+    // =========================================
+    // 1. EDITOR PROFILE
+    // =========================================
+
     const result = await pool.query(
       `SELECT
-         id,
-         full_name,
-         email,
-         mobile,
-         role,
-         joining_date,
-         gender,
-         account_status
+        id,
+        full_name,
+        email,
+        mobile,
+        role,
+        department,
+        joining_date,
+        gender,
+        address,
+        profile_image,
+        account_status
        FROM public.users
-       WHERE id = $1 AND LOWER(role) = 'editor'`,
+       WHERE id = $1
+       AND LOWER(TRIM(role)) = 'editor'`,
       [userId]
     );
 
@@ -1269,12 +1280,76 @@ app.get("/api/editor/profile/:id", async (req, res) => {
       });
     }
 
+    // =========================================
+    // 2. EDITOR PERFORMANCE SUMMARY
+    // =========================================
+
+    const summaryResult = await pool.query(
+      `SELECT
+        COUNT(nr.id)::int AS total_reviews,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(TRIM(COALESCE(nr.status, ''))) = 'approved'
+        )::int AS approved,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(TRIM(COALESCE(nr.status, ''))) = 'rejected'
+        )::int AS rejected,
+
+        COUNT(nr.id) FILTER (
+          WHERE LOWER(TRIM(COALESCE(nr.status, ''))) = 'pending'
+        )::int AS pending
+
+       FROM public.news_reviews nr
+       WHERE nr.editor_id = $1`,
+      [userId]
+    );
+
+    // =========================================
+    // 3. MONTHLY PERFORMANCE - LAST 12 MONTHS
+    // =========================================
+
+    const performanceResult = await pool.query(
+      `SELECT
+        TO_CHAR(months.month_start, 'Mon YYYY') AS month,
+
+        TO_CHAR(months.month_start, 'YYYY-MM') AS month_key,
+
+        COUNT(nr.id)::int AS submissions
+
+       FROM generate_series(
+         DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '11 months',
+         DATE_TRUNC('month', CURRENT_DATE),
+         INTERVAL '1 month'
+       ) AS months(month_start)
+
+       LEFT JOIN public.news_reviews nr
+         ON nr.editor_id = $1
+         AND nr.reviewed_at >= months.month_start
+         AND nr.reviewed_at < months.month_start + INTERVAL '1 month'
+
+       GROUP BY months.month_start
+
+       ORDER BY months.month_start ASC`,
+      [userId]
+    );
+
+    // =========================================
+    // 4. RESPONSE
+    // =========================================
+
     return res.status(200).json({
       success: true,
+
       user: result.rows[0],
+
+      summary: summaryResult.rows[0],
+
+      performance: performanceResult.rows,
     });
+
   } catch (error) {
-    console.error("EDITOR PROFILE FETCH ERROR:", error.message);
+    console.error("EDITOR PROFILE FETCH ERROR:", error);
 
     return res.status(500).json({
       success: false,
@@ -1283,13 +1358,23 @@ app.get("/api/editor/profile/:id", async (req, res) => {
   }
 });
 
+
+
 // =====================================
 // EDITOR PROFILE - UPDATE API
 // =====================================
+
 app.patch("/api/editor/profile/:id", async (req, res) => {
   try {
     const userId = validId(req.params.id);
-    const { full_name, mobile, gender, account_status } = req.body;
+
+    const {
+      full_name,
+      mobile,
+      gender,
+      address,
+      account_status,
+    } = req.body;
 
     if (!userId) {
       return res.status(400).json({
@@ -1322,13 +1407,22 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
     const allowedGenders = ["Male", "Female", "Other"];
 
     if (
-      gender != null &&
-      gender !== "" &&
+      gender &&
       !allowedGenders.includes(gender)
     ) {
       return res.status(400).json({
         success: false,
         message: "Please select a valid gender.",
+      });
+    }
+
+    if (
+      typeof address !== "string" ||
+      address.trim().length > 500
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid address.",
       });
     }
 
@@ -1341,24 +1435,31 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
 
     const result = await pool.query(
       `UPDATE public.users
-       SET full_name = $1,
-           mobile = $2,
-           gender = $3,
-           account_status = $4
-       WHERE id = $5 AND LOWER(role) = 'editor'
+       SET
+         full_name = $1,
+         mobile = $2,
+         gender = $3,
+         address = $4,
+         account_status = $5
+       WHERE id = $6
+       AND LOWER(TRIM(role)) = 'editor'
        RETURNING
          id,
          full_name,
          email,
          mobile,
          role,
+         department,
          joining_date,
          gender,
+         address,
+         profile_image,
          account_status`,
       [
         full_name.trim(),
         mobile.trim(),
         gender || null,
+        address.trim(),
         account_status,
         userId,
       ]
@@ -1377,7 +1478,7 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
       user: result.rows[0],
     });
   } catch (error) {
-    console.error("EDITOR PROFILE UPDATE ERROR:", error.message);
+    console.error("EDITOR PROFILE UPDATE ERROR:", error);
 
     return res.status(500).json({
       success: false,
@@ -1385,6 +1486,151 @@ app.patch("/api/editor/profile/:id", async (req, res) => {
     });
   }
 });
+
+
+// =====================================
+// EDITOR PROFILE PHOTO UPLOAD API
+// =====================================
+
+app.post(
+  "/api/editor/profile/:id/photo",
+  authenticateToken,
+  authorizeRoles("editor"),
+  async (req, res) => {
+    try {
+      const editorId = validId(req.params.id);
+      const { profile_image } = req.body;
+
+      // Verify editor owns this profile
+      if (!editorId || Number(req.user.id) !== editorId) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to update this profile.",
+        });
+      }
+
+      // Validate image
+      if (
+        typeof profile_image !== "string" ||
+        !/^data:image\/(jpeg|png|webp);base64,/.test(profile_image) ||
+        profile_image.length > 4500000
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid image. Use JPG, PNG or WEBP up to 3 MB.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET profile_image = $1
+         WHERE id = $2
+           AND LOWER(TRIM(role)) = 'editor'
+         RETURNING
+           id,
+           full_name,
+           email,
+           mobile,
+           role,
+           department,
+           joining_date,
+           gender,
+           address,
+           profile_image,
+           account_status`,
+        [profile_image, editorId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Editor profile not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Profile photo uploaded successfully.",
+        user: result.rows[0],
+      });
+
+    } catch (error) {
+      console.error("EDITOR PHOTO UPLOAD ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to upload editor profile photo.",
+      });
+    }
+  }
+);
+
+
+// =====================================
+// EDITOR PROFILE PHOTO REMOVE API
+// =====================================
+
+app.delete(
+  "/api/editor/profile/:id/photo",
+  authenticateToken,
+  authorizeRoles("editor"),
+  async (req, res) => {
+    try {
+      const editorId = validId(req.params.id);
+
+      // Verify editor owns this profile
+      if (!editorId || Number(req.user.id) !== editorId) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to update this profile.",
+        });
+      }
+
+      const result = await pool.query(
+        `UPDATE public.users
+         SET profile_image = NULL
+         WHERE id = $1
+           AND LOWER(TRIM(role)) = 'editor'
+         RETURNING
+           id,
+           full_name,
+           email,
+           mobile,
+           role,
+           department,
+           joining_date,
+           gender,
+           address,
+           profile_image,
+           account_status`,
+        [editorId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Editor profile not found.",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Profile photo removed successfully.",
+        user: result.rows[0],
+      });
+
+    } catch (error) {
+      console.error("EDITOR PHOTO REMOVE ERROR:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to remove editor profile photo.",
+      });
+    }
+  }
+);
+
+
 const buildUploadedMedia = (files = {}) => {
   const categories = ["audio", "video", "images", "documents"];
   const media = {};
@@ -1494,11 +1740,8 @@ app.post("/api/news", uploadNewsMedia, async (req, res) => {
     }
 
     // Build metadata from actual uploaded files
-    const mediaFiles = mergeMediaFiles(
-  req.body.mediaFiles,
-  req.files || {}
-);
-
+   const mediaFiles = buildUploadedMedia(req.files || {});
+   
     // Debug logs
     console.log("UPLOADED FILES:", req.files);
     console.log("MEDIA FILES TO SAVE:", mediaFiles);
@@ -1766,33 +2009,22 @@ app.patch("/api/news/:id/status",
 
     const result = await client.query(
   `UPDATE public.news
-   SET status = $1,
+   SET status = $1::varchar,
        editor_feedback = $2,
        updated_at = CURRENT_TIMESTAMP,
-
        approved_at = CASE
-         WHEN $1 = 'Approved'
+         WHEN $1::varchar = 'Approved'
          THEN COALESCE(approved_at, CURRENT_TIMESTAMP)
          ELSE approved_at
        END,
-
        published_at = CASE
-         WHEN $1 = 'Published'
+         WHEN $1::varchar = 'Published'
          THEN COALESCE(published_at, CURRENT_TIMESTAMP)
          ELSE published_at
        END
-
    WHERE id = $3
-
-   RETURNING
-     id,
-     reporter_id,
-     news_slug,
-     status,
-     editor_feedback,
-     approved_at,
-     published_at,
-     updated_at`,
+   RETURNING id, reporter_id, news_slug, status,
+             editor_feedback, approved_at, published_at, updated_at`,
   [status, cleanFeedback || null, newsID]
 );
 
@@ -1925,7 +2157,7 @@ await createChannelHeadNotification({
       }
     }
 
-    console.error("UPDATE NEWS STATUS ERROR:", error.message);
+   console.error("UPDATE NEWS STATUS ERROR:", error);
 
     return res.status(500).json({
       success: false,
@@ -3938,6 +4170,8 @@ app.get(
 // =====================================
 // CHANNEL HEAD - FETCH ALL EDITORS
 // =====================================
+
+
 app.get(
   "/api/channel-head/editors",
   authenticateToken,
@@ -3950,6 +4184,7 @@ app.get(
           u.full_name AS name,
           u.email,
           u.mobile,
+          u.profile_image,
           u.joining_date,
           COALESCE(u.account_status, 'Active') AS status,
 
@@ -3992,6 +4227,7 @@ app.get(
           u.full_name,
           u.email,
           u.mobile,
+          u.profile_image,
           u.joining_date,
           u.account_status
 
@@ -4040,7 +4276,7 @@ app.get(
         editors,
       });
     } catch (error) {
-      console.error("FETCH EDITORS ERROR:", error.message);
+      console.error("FETCH EDITORS ERROR:", error);
 
       return res.status(500).json({
         success: false,
@@ -4049,6 +4285,8 @@ app.get(
     }
   }
 );
+
+
 // =====================================
 // CHANNEL HEAD - ADD NEW EDITOR
 // =====================================
@@ -4617,11 +4855,6 @@ app.delete(
     }
   }
 );
-
-// =====================================
-// CHANNEL HEAD PROFILE API
-// =====================================
-
 
 // ==========================================
 // GET CHANNEL HEAD PROFILE
@@ -5472,7 +5705,6 @@ email_sent: emailSent,
 // REPORTER INVOICE HISTORY API
 // =====================================
 
-
 app.get("/api/channel-head/billing/reporters/:id/invoices", 
   authenticateToken,
   authorizeRoles("channel_head"),
@@ -5521,8 +5753,7 @@ app.get("/api/channel-head/billing/reporters/:id/invoices",
 
 // =====================================
 // RECORD REPORTER PAYMENT API
-// =====================================
-
+// ====================================
 
 app.post(
   "/api/channel-head/billing/payments",
@@ -7331,6 +7562,7 @@ cron.schedule("5 0 * * *", async () => {
 });
 
 
+
 app.get(
   "/api/editor/dashboard",
   authenticateToken,
@@ -7338,6 +7570,10 @@ app.get(
   async (req, res) => {
     try {
       const editorID = req.user.id;
+
+      // =========================================
+      // 1. VERIFY ACTIVE EDITOR
+      // =========================================
 
       const editorResult = await pool.query(
         `SELECT id, full_name
@@ -7355,6 +7591,10 @@ app.get(
         });
       }
 
+      // =========================================
+      // 2. PERIOD FILTER
+      // =========================================
+
       const allowedPeriods = {
         "Last 7 Days": "6 days",
         "Last 30 Days": "29 days",
@@ -7368,7 +7608,10 @@ app.get(
 
       const interval = allowedPeriods[period];
 
-      // 1. DASHBOARD STATISTICS
+      // =========================================
+      // 3. DASHBOARD STATISTICS
+      // =========================================
+
       const statsResult = await pool.query(
         `SELECT
            COUNT(*)::int AS total_news,
@@ -7392,8 +7635,10 @@ app.get(
          FROM public.news`
       );
 
-      // 2. RECENT NEWS SUBMITTED BY REPORTERS
-      // Latest review by this editor is attached if available.
+      // =========================================
+      // 4. RECENT NEWS WITH MEDIA FILES
+      // =========================================
+
       const recentNewsResult = await pool.query(
         `SELECT
            n.id,
@@ -7401,9 +7646,12 @@ app.get(
            n.news_format,
            n.location,
            n.status,
+           n.media_files,
            n.created_at,
            n.updated_at,
+
            u.full_name AS reporter_name,
+
            latest_review.status AS review_status,
            latest_review.editor_feedback,
            latest_review.reviewed_at
@@ -7418,26 +7666,35 @@ app.get(
              nr.status,
              nr.editor_feedback,
              nr.reviewed_at
+
            FROM public.news_reviews nr
+
            WHERE nr.news_id = n.id
              AND nr.editor_id = $1
+
            ORDER BY nr.reviewed_at DESC, nr.id DESC
            LIMIT 1
+
          ) latest_review ON TRUE
 
          ORDER BY n.created_at DESC
-         LIMIT 10`,
+         LIMIT 3`,
         [editorID]
       );
 
-      // 3. STATUS DISTRIBUTION
+      // =========================================
+      // 5. NEWS STATUS DISTRIBUTION
+      // =========================================
+
       const distributionResult = await pool.query(
         `SELECT
            CASE
              WHEN latest_review.status IS NOT NULL
                THEN latest_review.status
+
              WHEN n.status = 'Pending'
                THEN 'Submitted'
+
              ELSE n.status
            END AS status,
 
@@ -7447,11 +7704,15 @@ app.get(
 
          LEFT JOIN LATERAL (
            SELECT nr.status
+
            FROM public.news_reviews nr
+
            WHERE nr.news_id = n.id
              AND nr.editor_id = $1
+
            ORDER BY nr.reviewed_at DESC, nr.id DESC
            LIMIT 1
+
          ) latest_review ON TRUE
 
          GROUP BY 1
@@ -7459,29 +7720,111 @@ app.get(
         [editorID]
       );
 
-      // 4. BAR CHART - SUBMISSIONS PER DAY
+      // =========================================
+      // 6. SIX STATUS LINE CHART - NO DRAFT
+      // =========================================
+
       const activityResult = await pool.query(
-        `SELECT
-           TO_CHAR(DATE_TRUNC('day', n.created_at), 'DD Mon') AS date,
-           COUNT(*)::int AS total
+        `WITH date_range AS (
 
-         FROM public.news n
+           SELECT generate_series(
+             (CURRENT_DATE - $1::interval)::date,
+             CURRENT_DATE,
+             INTERVAL '1 day'
+           )::date AS activity_date
 
-         WHERE n.created_at >= CURRENT_DATE - $1::interval
+         ),
 
-         GROUP BY DATE_TRUNC('day', n.created_at)
+         news_activity AS (
 
-         ORDER BY DATE_TRUNC('day', n.created_at)`,
-        [interval]
+           SELECT
+             n.created_at::date AS activity_date,
+
+             CASE
+               WHEN latest_review.status IS NOT NULL
+                 THEN latest_review.status
+
+               WHEN n.status = 'Pending'
+                 THEN 'Submitted'
+
+               ELSE n.status
+             END AS activity_status
+
+           FROM public.news n
+
+           LEFT JOIN LATERAL (
+             SELECT nr.status
+
+             FROM public.news_reviews nr
+
+             WHERE nr.news_id = n.id
+               AND nr.editor_id = $2
+
+             ORDER BY nr.reviewed_at DESC, nr.id DESC
+             LIMIT 1
+
+           ) latest_review ON TRUE
+
+           WHERE n.created_at >= CURRENT_DATE - $1::interval
+             AND n.created_at < CURRENT_DATE + INTERVAL '1 day'
+
+         )
+
+         SELECT
+
+           TO_CHAR(d.activity_date, 'YYYY-MM-DD') AS date,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Submitted'
+           )::int AS submitted,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Approved'
+           )::int AS approved,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Published'
+           )::int AS published,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Pending'
+           )::int AS pending,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Correction Required'
+           )::int AS correction_required,
+
+           COUNT(n.activity_date) FILTER (
+             WHERE n.activity_status = 'Rejected'
+           )::int AS rejected
+
+         FROM date_range d
+
+         LEFT JOIN news_activity n
+           ON n.activity_date = d.activity_date
+
+         GROUP BY d.activity_date
+         ORDER BY d.activity_date`,
+        [interval, editorID]
       );
+
+      // =========================================
+      // 7. FINAL RESPONSE
+      // =========================================
 
       return res.status(200).json({
         success: true,
+
         editor: editorResult.rows[0],
+
         stats: statsResult.rows[0],
+
         recentNews: recentNewsResult.rows,
+
         statusDistribution: distributionResult.rows,
+
         activity: activityResult.rows,
+
         selectedPeriod: period,
       });
 
@@ -7496,6 +7839,7 @@ app.get(
     }
   }
 );
+
 // UPDATE REPORTER PROFILE PHOTO
 app.put(
   "/api/reporters/:id/photo",

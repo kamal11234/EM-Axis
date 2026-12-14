@@ -1,1121 +1,1115 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "react-toastify";
 import "./EditorProfile.css";
 
-const API_URL = (
+const API_BASE = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
-).replace(/\/+$/, "") + "/api";
+)
+  .replace(/\/api\/?$/, "")
+  .replace(/\/+$/, "");
 
-const PHOTO_KEY = "editorProfileImage";
+const API_URL = `${API_BASE}/api`;
 
-function getLoggedInUser() {
+// =========================================
+// GET LOGGED-IN USER
+// =========================================
+
+const getUser = () => {
   try {
     return JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
   } catch {
     return {};
   }
-}
+};
 
-function formatDate(value) {
+// =========================================
+// FORMAT DATE
+// =========================================
+
+const formatDate = (value) => {
   if (!value) return "Not available";
 
   const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return String(value);
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
+  }
 
-  return date.toLocaleDateString("en-GB", {
+  return date.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
-}
+};
 
-function getNewsArray(data) {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data.news)) return data.news;
-  if (Array.isArray(data.data)) return data.data;
-  if (Array.isArray(data.data?.news)) return data.data.news;
+// =========================================
+// PROFILE IMAGE URL
+// =========================================
 
-  return [];
-}
+const getImageUrl = (image) => {
+  if (!image) return "";
 
-function normalizeStatus(status) {
-  return String(status || "Pending")
-    .trim()
-    .toLowerCase()
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ");
-}
+  const value = String(image).trim();
 
-function getActivityDetails(news) {
-  const status = normalizeStatus(news.status);
-  const title = news.title || news.news_slug || "Untitled news";
-  const location = news.location ? ` • ${news.location}` : "";
-  const date = formatDate(news.updated_at || news.created_at);
+  if (!value) return "";
 
-  if (status === "approved") {
-    return {
-      type: "approved",
-      icon: "✓",
-      title: "News Approved",
-      description: `${title}${location} • ${date}`,
-    };
+  if (
+    value.startsWith("http://") ||
+    value.startsWith("https://") ||
+    value.startsWith("data:") ||
+    value.startsWith("blob:")
+  ) {
+    return value;
   }
 
-  if (status === "published") {
-    return {
-      type: "approved",
-      icon: "✓",
-      title: "News Published",
-      description: `${title}${location} • ${date}`,
-    };
+  // Raw Base64 support
+  if (
+    /^[A-Za-z0-9+/]+={0,2}$/.test(value) &&
+    value.length > 100
+  ) {
+    return `data:image/jpeg;base64,${value}`;
   }
 
-  if (status === "rejected") {
-    return {
-      type: "rejected",
-      icon: "×",
-      title: "News Rejected",
-      description: `${title}${location} • ${date}`,
-    };
-  }
+  return `${API_BASE}/${value.replace(/^\/+/, "")}`;
+};
 
-  if (status === "correction required") {
-    return {
-      type: "correction",
-      icon: "↻",
-      title: "Correction Required",
-      description: `${title}${location} • ${date}`,
-    };
-  }
+// =========================================
+// EDITOR PROFILE COMPONENT
+// =========================================
 
-  if (status === "pending") {
-    return {
-      type: "sent",
-      icon: "◷",
-      title: "Pending Review",
-      description: `${title}${location} • ${date}`,
-    };
-  }
+const EditorProfile = () => {
+  const [user] = useState(getUser);
 
-  return {
-    type: "updated",
-    icon: "•",
-    title: `News Status: ${news.status || "Unknown"}`,
-    description: `${title}${location} • ${date}`,
-  };
-}
-
-function EditorProfile() {
-  const navigate = useNavigate();
-  const photoInputRef = useRef(null);
-
-  const [loggedInUser] = useState(getLoggedInUser);
   const [profile, setProfile] = useState(null);
 
-  const [form, setForm] = useState({
-    name: "",
-    mobile: "",
-    gender: "",
-    accountStatus: "Active",
+  // PERFORMANCE DATA FROM DATABASE
+  const [performance, setPerformance] = useState([]);
+
+  // PERFORMANCE SUMMARY FROM DATABASE
+  const [summary, setSummary] = useState({
+    total_reviews: 0,
+    approved: 0,
+    rejected: 0,
+    pending: 0,
   });
 
-  const [photo, setPhoto] = useState(
-    () => localStorage.getItem(PHOTO_KEY) || ""
+  const [period, setPeriod] = useState("6");
+
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [imageError, setImageError] = useState(false);
+
+  const photoInputRef = useRef(null);
+
+  const [formData, setFormData] = useState({
+    full_name: "",
+    mobile: "",
+    gender: "",
+    address: "",
+    account_status: "Active",
+  });
+
+  const token = user?.token || user?.accessToken;
+  const editorId = user?.id || user?.userId;
+
+  // =========================================
+  // AUTH HEADERS
+  // =========================================
+
+  const authHeaders = useMemo(
+    () => ({
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    }),
+    [token]
   );
 
-  const [news, setNews] = useState([]);
-  const [newsLoading, setNewsLoading] = useState(true);
-  const [newsError, setNewsError] = useState("");
+  // =========================================
+  // UPDATE PROFILE STATE
+  // =========================================
 
-  const [editing, setEditing] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const updateProfileState = (data) => {
+    if (!data) return;
 
-  // =====================================
-  // LOAD EDITOR PROFILE FROM DATABASE
-  // =====================================
-  useEffect(() => {
-    let cancelled = false;
+    setProfile(data);
+    setImageError(false);
 
-    async function loadProfile() {
-      if (!loggedInUser.id) {
-        const errorMessage = "Please log in to view your profile.";
+    setFormData({
+      full_name: data.full_name || "",
+      mobile: data.mobile || "",
+      gender: data.gender || "",
+      address: data.address || "",
+      account_status: data.account_status || "Active",
+    });
+  };
 
-        setError(errorMessage);
-        toast.error(errorMessage);
-        setLoading(false);
-        return;
+  // =========================================
+  // UPDATE COMPLETE API DATA
+  // =========================================
+
+  const updateProfileResponse = (result) => {
+    if (result.user) {
+      updateProfileState(result.user);
+    }
+
+    if (result.summary) {
+      setSummary({
+        total_reviews: Number(result.summary.total_reviews || 0),
+        approved: Number(result.summary.approved || 0),
+        rejected: Number(result.summary.rejected || 0),
+        pending: Number(result.summary.pending || 0),
+      });
+    }
+
+    if (Array.isArray(result.performance)) {
+      setPerformance(result.performance);
+    }
+  };
+
+  // =========================================
+  // FETCH EDITOR PROFILE
+  // =========================================
+
+  const fetchProfile = async () => {
+    const response = await fetch(
+      `${API_URL}/editor/profile/${editorId}`,
+      {
+        method: "GET",
+        headers: authHeaders,
       }
+    );
 
-      if (loggedInUser.role !== "editor") {
-        const errorMessage =
-          "This profile is available for Editor accounts only.";
+    const result = await response.json();
 
-        setError(errorMessage);
-        toast.error(errorMessage);
-        setLoading(false);
+    if (!response.ok || !result.success || !result.user) {
+      throw new Error(
+        result.message || "Unable to load editor profile."
+      );
+    }
+
+    updateProfileResponse(result);
+
+    return result;
+  };
+
+  // =========================================
+  // LOAD PROFILE
+  // =========================================
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadProfile = async () => {
+      if (!editorId || !token) {
+        if (isMounted) {
+          setLoading(false);
+          toast.error(
+            "Editor login session not found. Please login again."
+          );
+        }
         return;
       }
 
       try {
+        setLoading(true);
+
         const response = await fetch(
-          `${API_URL}/editor/profile/${loggedInUser.id}`
+          `${API_URL}/editor/profile/${editorId}`,
+          {
+            method: "GET",
+            headers: authHeaders,
+          }
         );
 
-        const data = await response.json();
+        const result = await response.json();
 
-        if (!response.ok) {
-          throw new Error(data.message || "Could not load your profile.");
+        if (!response.ok || !result.success || !result.user) {
+          throw new Error(
+            result.message || "Unable to load editor profile."
+          );
         }
 
-        const user = data.user || data;
-
-        if (cancelled) return;
-
-        const loadedProfile = {
-          id: user.id,
-          name: user.full_name || user.fullName || user.name || "",
-          email: user.email || "",
-          mobile: user.mobile || user.phone || "",
-          gender: user.gender || "",
-          role: user.role || loggedInUser.role || "editor",
-          joiningDate: user.joining_date || user.joiningDate || "",
-          accountStatus:
-            user.account_status || user.accountStatus || "Active",
-        };
-
-        if (loadedProfile.role !== "editor") {
-          throw new Error("This account is not an Editor account.");
+        if (isMounted) {
+          updateProfileResponse(result);
         }
+      } catch (error) {
+        console.error("Editor profile fetch error:", error);
 
-        setProfile(loadedProfile);
-
-        setForm({
-          name: loadedProfile.name,
-          mobile: loadedProfile.mobile,
-          gender: loadedProfile.gender,
-          accountStatus: loadedProfile.accountStatus,
-        });
-      } catch (err) {
-        if (!cancelled) {
-          const errorMessage =
-            err.message || "Unable to load profile.";
-
-          setError(errorMessage);
-          toast.error(errorMessage);
+        if (isMounted) {
+          toast.error(error.message || "Failed to load profile.");
+          setProfile(null);
         }
       } finally {
-        if (!cancelled) {
+        if (isMounted) {
           setLoading(false);
         }
       }
-    }
+    };
 
     loadProfile();
 
     return () => {
-      cancelled = true;
+      isMounted = false;
     };
-  }, [loggedInUser.id, loggedInUser.role]);
+  }, [editorId, token, authHeaders]);
 
-  // =====================================
-  // LOAD REAL NEWS DATA FROM DATABASE
-  // =====================================
-  useEffect(() => {
-    let cancelled = false;
+  // =========================================
+  // PROFILE PHOTO UPLOAD
+  // =========================================
 
-    async function loadNews() {
-      if (!loggedInUser.id || loggedInUser.role !== "editor") {
-        setNewsLoading(false);
-        return;
-      }
-
-      try {
-        setNewsLoading(true);
-        setNewsError("");
-
-        const response = await fetch(`${API_URL}/news`);
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Could not load news statistics.");
-        }
-
-        if (cancelled) return;
-
-        setNews(getNewsArray(data));
-      } catch (err) {
-        if (!cancelled) {
-          const errorMessage =
-            err.message || "Unable to load editorial activity.";
-
-          setNewsError(errorMessage);
-          toast.error(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setNewsLoading(false);
-        }
-      }
-    }
-
-    loadNews();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [loggedInUser.id, loggedInUser.role]);
-
-  // =====================================
-  // CALCULATE STATISTICS FROM REAL NEWS
-  // =====================================
-  const statistics = news.reduce(
-    (result, item) => {
-      const status = normalizeStatus(item.status);
-
-      if (status !== "pending") {
-        result.reviewed += 1;
-      }
-
-      if (status === "approved" || status === "published") {
-        result.approved += 1;
-      }
-
-      if (status === "rejected") {
-        result.rejected += 1;
-      }
-
-      if (status === "correction required") {
-        result.correction += 1;
-      }
-
-      if (status === "pending") {
-        result.pending += 1;
-      }
-
-      return result;
-    },
-    {
-      reviewed: 0,
-      approved: 0,
-      rejected: 0,
-      correction: 0,
-      pending: 0,
-    }
-  );
-
-  const recentNews = [...news]
-    .sort((a, b) => {
-      const dateA = new Date(a.updated_at || a.created_at || 0).getTime();
-      const dateB = new Date(b.updated_at || b.created_at || 0).getTime();
-
-      return dateB - dateA;
-    })
-    .slice(0, 5);
-
-  // =====================================
-  // UPDATE FORM FIELDS
-  // =====================================
-  const updateForm = (event) => {
-    const { name, value } = event.target;
-
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-  };
-
-  // =====================================
-  // CHANGE PROFILE PHOTO
-  // =====================================
-  const handlePhotoChange = (event) => {
-    const file = event.target.files?.[0];
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
 
     if (!file) return;
 
-    setMessage("");
-    setError("");
-
     if (!file.type.startsWith("image/")) {
-      const errorMessage = "Please select a valid image.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      event.target.value = "";
+      toast.error("Please select a valid image.");
+      e.target.value = "";
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      const errorMessage = "Image size must be 2 MB or less.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      event.target.value = "";
+    if (file.size > 3 * 1024 * 1024) {
+      toast.error("Image size must be less than 3 MB.");
+      e.target.value = "";
       return;
     }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      try {
-        const imageData = reader.result;
-
-        localStorage.setItem(PHOTO_KEY, imageData);
-        setPhoto(imageData);
-
-        const successMessage =
-          "Profile picture updated in this browser. It is not saved in the database.";
-
-        setMessage(successMessage);
-        setError("");
-        toast.success("Profile picture updated successfully.");
-      } catch {
-        const errorMessage =
-          "Unable to save this photo. Please choose a smaller image.";
-
-        setError(errorMessage);
-        toast.error(errorMessage);
-      }
-    };
-
-    reader.onerror = () => {
-      const errorMessage = "Could not read the selected image.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-    };
-
-    reader.readAsDataURL(file);
-    event.target.value = "";
-  };
-
-  // =====================================
-  // REMOVE PROFILE PHOTO
-  // =====================================
-  const removePhoto = () => {
-    try {
-      localStorage.removeItem(PHOTO_KEY);
-      setPhoto("");
-      setMessage("");
-      setError("");
-
-      toast.success("Profile picture removed successfully.");
-    } catch {
-      toast.error("Unable to remove the profile picture.");
-    }
-  };
-
-  // =====================================
-  // SAVE EDITOR PROFILE CHANGES
-  // =====================================
-  const saveChanges = async (event) => {
-    event.preventDefault();
-
-    setMessage("");
-    setError("");
-
-    if (!profile?.id) {
-      const errorMessage = "Profile is not loaded.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    const trimmedName = form.name.trim();
-    const trimmedMobile = form.mobile.trim();
-
-    if (!trimmedName) {
-      const errorMessage = "Name is required.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    if (trimmedName.length > 100) {
-      const errorMessage = "Name must be 100 characters or fewer.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    if (!/^\d{10}$/.test(trimmedMobile)) {
-      const errorMessage =
-        "Please enter a valid 10-digit mobile number.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    if (!["", "Male", "Female", "Other"].includes(form.gender)) {
-      const errorMessage = "Please select a valid gender.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    if (!["Active", "Inactive"].includes(form.accountStatus)) {
-      const errorMessage = "Please select a valid account status.";
-
-      setError(errorMessage);
-      toast.error(errorMessage);
-      return;
-    }
-
-    setSaving(true);
 
     try {
+      setPhotoUploading(true);
+
+      const imageData = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onload = () => resolve(reader.result);
+
+        reader.onerror = () =>
+          reject(new Error("Unable to read selected image."));
+
+        reader.readAsDataURL(file);
+      });
+
       const response = await fetch(
-        `${API_URL}/editor/profile/${profile.id}`,
+        `${API_URL}/editor/profile/${editorId}/photo`,
         {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          method: "POST",
+          headers: authHeaders,
           body: JSON.stringify({
-            full_name: trimmedName,
-            mobile: trimmedMobile,
-            gender: form.gender || null,
-            account_status: form.accountStatus,
+            profile_image: imageData,
           }),
         }
       );
 
-      const data = await response.json();
+      const result = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.message || "Could not save profile.");
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to upload profile photo."
+        );
       }
 
-      const updatedUser = data.user || data;
+      if (result.user) {
+        updateProfileState(result.user);
+      } else {
+        await fetchProfile();
+      }
 
-      const updatedProfile = {
-        ...profile,
-        id: updatedUser.id ?? profile.id,
-        name:
-          updatedUser.full_name ||
-          updatedUser.fullName ||
-          updatedUser.name ||
-          trimmedName,
-        email: updatedUser.email ?? profile.email,
-        mobile: updatedUser.mobile ?? trimmedMobile,
-        gender: updatedUser.gender ?? form.gender,
-        accountStatus:
-          updatedUser.account_status ??
-          updatedUser.accountStatus ??
-          form.accountStatus,
-        role: updatedUser.role || profile.role,
-        joiningDate:
-          updatedUser.joining_date ||
-          updatedUser.joiningDate ||
-          profile.joiningDate,
-      };
+      setImageError(false);
 
-      setProfile(updatedProfile);
+      toast.success(
+        result.message || "Profile photo updated successfully."
+      );
+    } catch (error) {
+      console.error("Editor photo upload error:", error);
 
-      setForm({
-        name: updatedProfile.name,
-        mobile: updatedProfile.mobile,
-        gender: updatedProfile.gender || "",
-        accountStatus: updatedProfile.accountStatus,
-      });
+      toast.error(error.message || "Photo upload failed.");
+    } finally {
+      setPhotoUploading(false);
 
-      const updatedSessionUser = {
-        ...loggedInUser,
-        id: updatedProfile.id,
-        full_name: updatedProfile.name,
-        email: updatedProfile.email,
-        mobile: updatedProfile.mobile,
-        gender: updatedProfile.gender,
-        account_status: updatedProfile.accountStatus,
-        role: updatedProfile.role,
-        joining_date: updatedProfile.joiningDate,
-      };
+      if (photoInputRef.current) {
+        photoInputRef.current.value = "";
+      }
+    }
+  };
 
-      sessionStorage.setItem(
-        "emAxisUser",
-        JSON.stringify(updatedSessionUser)
+  // =========================================
+  // REMOVE PROFILE PHOTO
+  // =========================================
+
+  const handleRemovePhoto = async () => {
+    if (!profile?.profile_image) {
+      toast.info("No profile photo available.");
+      return;
+    }
+
+    const confirmRemove = window.confirm(
+      "Are you sure you want to remove your profile photo?"
+    );
+
+    if (!confirmRemove) return;
+
+    try {
+      setPhotoUploading(true);
+
+      const response = await fetch(
+        `${API_URL}/editor/profile/${editorId}/photo`,
+        {
+          method: "DELETE",
+          headers: authHeaders,
+        }
       );
 
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to remove profile photo."
+        );
+      }
+
+      if (result.user) {
+        updateProfileState(result.user);
+      } else {
+        await fetchProfile();
+      }
+
+      setImageError(false);
+
+      toast.success(
+        result.message || "Profile photo removed successfully."
+      );
+    } catch (error) {
+      console.error("Editor photo remove error:", error);
+
+      toast.error(error.message || "Unable to remove photo.");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  // =========================================
+  // PERFORMANCE CHART DATA
+  // =========================================
+
+  const chartData = useMemo(() => {
+    return performance.slice(-Number(period));
+  }, [performance, period]);
+
+  // =========================================
+  // CHART MAXIMUM VALUE
+  // =========================================
+
+  const chartMax = useMemo(() => {
+    const max = Math.max(
+      5,
+      ...chartData.map((item) =>
+        Number(item.submissions || 0)
+      )
+    );
+
+    return Math.ceil(max / 5) * 5;
+  }, [chartData]);
+
+  // =========================================
+  // CHART Y AXIS LABELS
+  // =========================================
+
+  const chartYLabels = useMemo(() => {
+    return [
+      chartMax,
+      chartMax * 0.75,
+      chartMax * 0.5,
+      chartMax * 0.25,
+      0,
+    ];
+  }, [chartMax]);
+
+  // =========================================
+  // CHART POINTS
+  // =========================================
+
+  const chartPoints = useMemo(() => {
+    if (!chartData.length) return "";
+
+    return chartData
+      .map((item, index) => {
+        const x =
+          45 +
+          (index * 510) /
+            Math.max(chartData.length - 1, 1);
+
+        const value = Number(item.submissions || 0);
+
+        const y = 170 - (value / chartMax) * 135;
+
+        return `${x},${y}`;
+      })
+      .join(" ");
+  }, [chartData, chartMax]);
+
+  // =========================================
+  // FORM HANDLING
+  // =========================================
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  // =========================================
+  // CANCEL EDIT
+  // =========================================
+
+  const handleCancel = () => {
+    if (!profile) return;
+
+    setFormData({
+      full_name: profile.full_name || "",
+      mobile: profile.mobile || "",
+      gender: profile.gender || "",
+      address: profile.address || "",
+      account_status: profile.account_status || "Active",
+    });
+
+    setEditing(false);
+  };
+
+  // =========================================
+  // SAVE PROFILE
+  // =========================================
+
+  const handleSave = async () => {
+    const payload = {
+      full_name: formData.full_name.trim(),
+      mobile: formData.mobile.trim(),
+      gender: formData.gender,
+      address: formData.address.trim(),
+      account_status: formData.account_status,
+    };
+
+    if (!payload.full_name) {
+      toast.error("Editor name is required.");
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(payload.mobile)) {
+      toast.error("Enter a valid 10-digit mobile number.");
+      return;
+    }
+
+    if (!["Active", "Inactive"].includes(payload.account_status)) {
+      toast.error("Please select a valid account status.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      const response = await fetch(
+        `${API_URL}/editor/profile/${editorId}`,
+        {
+          method: "PATCH",
+          headers: authHeaders,
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to update profile."
+        );
+      }
+
+      if (result.user) {
+        updateProfileState(result.user);
+      } else {
+        await fetchProfile();
+      }
+
       setEditing(false);
-      setMessage("");
-      setError("");
 
-      toast.success("Profile updated successfully.");
-    } catch (err) {
-      const errorMessage =
-        err.message || "Unable to save profile.";
+      toast.success(
+        result.message || "Profile updated successfully."
+      );
+    } catch (error) {
+      console.error("Editor profile update error:", error);
 
-      setError(errorMessage);
-      toast.error(errorMessage);
+      toast.error(error.message || "Failed to update profile.");
     } finally {
       setSaving(false);
     }
   };
 
-  // =====================================
-  // CANCEL EDITING
-  // =====================================
-  const cancelEditing = () => {
-    setForm({
-      name: profile.name,
-      mobile: profile.mobile,
-      gender: profile.gender || "",
-      accountStatus: profile.accountStatus || "Active",
-    });
-
-    setEditing(false);
-    setMessage("");
-    setError("");
-  };
-
-  // =====================================
-  // LOGOUT
-  // =====================================
-  const logout = () => {
-    sessionStorage.removeItem("emAxisUser");
-    navigate("/", { replace: true });
-  };
+  // =========================================
+  // LOADING SCREEN
+  // =========================================
 
   if (loading) {
     return (
-      <div className="ep-page">
-        <p>Loading editor profile...</p>
-      </div>
-    );
-  }
-
-  if (error && !profile) {
-    return (
-      <div className="ep-page">
-        <h1>My Profile</h1>
-
-        <div className="ep-message ep-error" role="alert">
-          {error}
+      <div className="editor-profile-page">
+        <div className="editor-profile-loading">
+          <div className="editor-profile-spinner"></div>
+          <p>Loading editor profile...</p>
         </div>
-
-        <button
-          className="ep-primary"
-          type="button"
-          onClick={() => navigate("/")}
-        >
-          Go to Login
-        </button>
       </div>
     );
   }
 
-  if (!profile) return null;
+  // =========================================
+  // PROFILE NOT FOUND
+  // =========================================
 
-  const editorId = `EDT${String(profile.id).padStart(3, "0")}`;
+  if (!profile) {
+    return (
+      <div className="editor-profile-page">
+        <div className="editor-profile-loading">
+          <h2>Unable to load profile</h2>
 
-  const isInactive =
-    String(profile.accountStatus).toLowerCase() === "inactive";
+          <p>
+            Editor information could not be retrieved from the database.
+          </p>
+
+          <button
+            className="editor-profile-edit-btn"
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================
+  // DATABASE PROFILE DATA
+  // =========================================
+
+  const editorName = profile.full_name || "Not available";
+  const email = profile.email || "Not available";
+  const mobile = profile.mobile || "Not available";
+  const editorDatabaseId = profile.id || "Not available";
+  const designation = profile.department || "Not assigned";
+  const location = profile.address || "Not available";
+  const joiningDate = formatDate(profile.joining_date);
+  const profileImage = getImageUrl(profile.profile_image);
+  const accountStatus = profile.account_status || "Not available";
+
+  const isActive = accountStatus.toLowerCase() === "active";
+
+  // =========================================
+  // MAIN JSX
+  // =========================================
 
   return (
-    <div className="ep-page">
-      {/* PAGE HEADER */}
-      <div className="ep-page-heading">
-        <div>
-          <h1>My Profile</h1>
-          <p>View and manage your profile information.</p>
-        </div>
+    <div className="editor-profile-page">
 
-        <button
-          className="ep-logout"
-          type="button"
-          onClick={logout}
-        >
-          ↪ Logout
-        </button>
-      </div>
+      {/* HEADER */}
 
-      {/* SUCCESS MESSAGE */}
-      {message && (
-        <div className="ep-message" role="status">
-          {message}
+      <div className="editor-profile-header">
 
-          <button
-            type="button"
-            onClick={() => setMessage("")}
-            aria-label="Close message"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* ERROR MESSAGE */}
-      {error && (
-        <div className="ep-message ep-error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {/* TOP SECTION */}
-      <div className="ep-top-grid">
-        {/* PROFILE SUMMARY */}
-        <section className="ep-card ep-summary">
-          <div className="ep-avatar">
-            {photo ? (
-              <img src={photo} alt="Editor profile" />
-            ) : (
-              <span className="ep-avatar-initial">
-                {(profile.name || "E").charAt(0).toUpperCase()}
-              </span>
-            )}
-
-            <button
-              type="button"
-              className="ep-camera-btn"
-              title="Change profile picture"
-              aria-label="Change profile picture"
-              onClick={() => photoInputRef.current?.click()}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="17"
-                height="17"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M14 4h-4L8 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-4z" />
-                <circle cx="12" cy="13" r="3.5" />
-              </svg>
-            </button>
-
-            <input
-              ref={photoInputRef}
-              className="ep-photo-input"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={handlePhotoChange}
-            />
+        <div className="editor-profile-heading">
+          <div className="editor-profile-heading-icon">
+            👨‍💼
           </div>
 
-          <div className="ep-summary-info">
-            <h2>{profile.name || "Editor"}</h2>
+          <div>
+            <h1>My Profile</h1>
 
-            <p className="ep-email">✉ {profile.email}</p>
-
-            <div className="ep-badges">
-              <span className="ep-role-badge">♟ Editor</span>
-
-              <span
-                className={`ep-active-badge ${
-                  isInactive ? "ep-inactive" : "ep-active"
-                }`}
-              >
-                <i />
-                {profile.accountStatus}
-              </span>
-            </div>
-
-            <div className="ep-summary-meta">
-              <p>
-                <span>▣</span>
-                Employee ID <b>:</b> {editorId}
-              </p>
-
-              <p>
-                <span>▦</span>
-                Account Created <b>:</b>{" "}
-                {formatDate(profile.joiningDate)}
-              </p>
-            </div>
-
-            {photo && (
-              <button
-                type="button"
-                className="ep-remove-photo"
-                onClick={removePhoto}
-              >
-                Remove photo
-              </button>
-            )}
-          </div>
-
-          {!editing && (
-            <button
-              className="ep-primary ep-summary-edit"
-              type="button"
-              onClick={() => {
-                setForm({
-                  name: profile.name,
-                  mobile: profile.mobile,
-                  gender: profile.gender || "",
-                  accountStatus: profile.accountStatus || "Active",
-                });
-
-                setEditing(true);
-                setMessage("");
-                setError("");
-              }}
-            >
-              ✎ Edit Profile
-            </button>
-          )}
-        </section>
-
-        {/* EDITORIAL ACTIVITY - DATABASE STATISTICS */}
-        <section className="ep-card ep-editorial">
-          <h3>Editorial Activity</h3>
-
-          {newsError && (
-            <div className="ep-message ep-error" role="alert">
-              {newsError}
-            </div>
-          )}
-
-          <div className="ep-stat-grid">
-            <div className="ep-stat ep-stat-wide">
-              <span className="ep-stat-icon blue">▤</span>
-              <div>
-                <p>Total News Reviewed</p>
-                <strong>
-                  {newsLoading ? "..." : statistics.reviewed}
-                </strong>
-              </div>
-            </div>
-
-            <div className="ep-stat ep-stat-wide">
-              <span className="ep-stat-icon green">✓</span>
-              <div>
-                <p>Approved / Published</p>
-                <strong className="green-text">
-                  {newsLoading ? "..." : statistics.approved}
-                </strong>
-              </div>
-            </div>
-
-            <div className="ep-stat">
-              <span className="ep-stat-icon red">×</span>
-              <div>
-                <p>Rejected</p>
-                <strong className="red-text">
-                  {newsLoading ? "..." : statistics.rejected}
-                </strong>
-              </div>
-            </div>
-
-            <div className="ep-stat">
-              <span className="ep-stat-icon orange">↻</span>
-              <div>
-                <p>Correction Required</p>
-                <strong className="orange-text">
-                  {newsLoading ? "..." : statistics.correction}
-                </strong>
-              </div>
-            </div>
-
-            <div className="ep-stat">
-              <span className="ep-stat-icon purple">◷</span>
-              <div>
-                <p>Pending Review</p>
-                <strong className="purple-text">
-                  {newsLoading ? "..." : statistics.pending}
-                </strong>
-              </div>
-            </div>
-          </div>
-
-          {!newsLoading && !newsError && news.length === 0 && (
-            <p>No news records are available in the database yet.</p>
-          )}
-        </section>
-      </div>
-
-      {/* MIDDLE SECTION */}
-      <div className="ep-middle-grid">
-        {/* PERSONAL INFORMATION */}
-        <section className="ep-card ep-personal-card">
-          <div className="ep-section-heading">
-            <h3>Personal Information</h3>
             <p>
-              Manage your name, mobile number, gender and account status.
+              Manage your personal information and view your activity.
             </p>
           </div>
+        </div>
 
-          <form onSubmit={saveChanges}>
-            <div className="ep-form-grid">
-              <div className="ep-field">
-                <label htmlFor="ep-name">Full Name</label>
+        {!editing ? (
+          <button
+            className="editor-profile-edit-btn"
+            onClick={() => setEditing(true)}
+          >
+            <span>✎</span>
+            Edit Profile
+          </button>
+        ) : (
+          <div className="editor-profile-header-actions">
 
-                <div className="ep-input-wrap">
-                  <span>♙</span>
-                  <input
-                    id="ep-name"
-                    name="name"
-                    value={form.name}
-                    onChange={updateForm}
-                    disabled={!editing}
-                    required
-                    maxLength={100}
-                  />
-                </div>
-              </div>
+            <button
+              className="editor-profile-cancel-btn"
+              onClick={handleCancel}
+              disabled={saving}
+            >
+              Cancel
+            </button>
 
-              <div className="ep-field">
-                <label htmlFor="ep-email">Email Address</label>
+            <button
+              className="editor-profile-save-btn"
+              onClick={handleSave}
+              disabled={saving}
+            >
+              {saving ? "Saving..." : "✓ Save Changes"}
+            </button>
 
-                <div className="ep-input-wrap ep-readonly">
-                  <span>✉</span>
-                  <input
-                    id="ep-email"
-                    value={profile.email}
-                    disabled
-                    readOnly
-                  />
-                </div>
-              </div>
+          </div>
+        )}
 
-              <div className="ep-field">
-                <label htmlFor="ep-mobile">Mobile Number</label>
-
-                <div className="ep-input-wrap">
-                  <span>☎</span>
-                  <input
-                    id="ep-mobile"
-                    name="mobile"
-                    type="tel"
-                    value={form.mobile}
-                    onChange={updateForm}
-                    disabled={!editing}
-                    maxLength={10}
-                    pattern="[0-9]{10}"
-                    placeholder="Enter 10-digit mobile number"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="ep-field">
-                <label htmlFor="ep-gender">Gender</label>
-
-                <div className="ep-input-wrap">
-                  <span>⚥</span>
-                  <select
-                    id="ep-gender"
-                    name="gender"
-                    value={form.gender}
-                    onChange={updateForm}
-                    disabled={!editing}
-                  >
-                    <option value="">Select Gender</option>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="ep-field">
-                <label htmlFor="ep-role">Role / Designation</label>
-
-                <div className="ep-input-wrap ep-readonly">
-                  <span>♙</span>
-                  <input
-                    id="ep-role"
-                    value="Editor"
-                    disabled
-                    readOnly
-                  />
-                </div>
-              </div>
-
-              <div className="ep-field">
-                <label htmlFor="ep-id">Employee ID</label>
-
-                <div className="ep-input-wrap ep-readonly">
-                  <span>▣</span>
-                  <input
-                    id="ep-id"
-                    value={editorId}
-                    disabled
-                    readOnly
-                  />
-                </div>
-              </div>
-
-              <div className="ep-field">
-                <label htmlFor="ep-joining-date">Joining Date</label>
-
-                <div className="ep-input-wrap ep-readonly">
-                  <span>▦</span>
-                  <input
-                    id="ep-joining-date"
-                    value={formatDate(profile.joiningDate)}
-                    disabled
-                    readOnly
-                  />
-                </div>
-              </div>
-
-              <div className="ep-field">
-                <label htmlFor="ep-status">Account Status</label>
-
-                <div className="ep-input-wrap">
-                  <span>●</span>
-                  <select
-                    id="ep-status"
-                    name="accountStatus"
-                    value={form.accountStatus}
-                    onChange={updateForm}
-                    disabled={!editing}
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {editing && (
-              <div className="ep-form-actions">
-                <button
-                  className="ep-primary"
-                  type="submit"
-                  disabled={saving}
-                >
-                  {saving ? "Saving..." : "▣ Save Changes"}
-                </button>
-
-                <button
-                  className="ep-secondary"
-                  type="button"
-                  onClick={cancelEditing}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-          </form>
-        </section>
-
-        {/* RECENT ACTIVITY - ACTUAL DATABASE NEWS */}
-        <section className="ep-card ep-activity-card">
-          <h3>Recent News Updates</h3>
-
-          {newsLoading ? (
-            <p>Loading recent news updates...</p>
-          ) : newsError ? (
-            <p>Recent news updates could not be loaded.</p>
-          ) : recentNews.length === 0 ? (
-            <p>No news updates available yet.</p>
-          ) : (
-            <div className="ep-timeline">
-              {recentNews.map((item) => {
-                const activity = getActivityDetails(item);
-
-                return (
-                  <div
-                    className="ep-timeline-item"
-                    key={item.id}
-                  >
-                    <div
-                      className={`ep-timeline-icon ${activity.type}`}
-                    >
-                      {activity.icon}
-                    </div>
-
-                    <div className="ep-timeline-content">
-                      <div className="ep-activity-title-row">
-                        <h4>{activity.title}</h4>
-                      </div>
-
-                      <p>{activity.description}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
       </div>
 
-      {/* ACCOUNT INFORMATION */}
-      <section className="ep-card ep-account-card">
-        <h3>♢ &nbsp;Account Information</h3>
+      {/* PROFILE SUMMARY */}
 
-        <div className="ep-account-grid">
-          <div className="ep-account-item">
-            <span
-              className={`ep-account-icon ${
-                isInactive ? "red" : "green"
-              }`}
+      <section className="editor-profile-summary">
+
+        <div className="editor-profile-identity">
+
+          {/* PROFILE AVATAR */}
+
+          <div className="editor-profile-avatar-wrapper">
+
+            <div className="editor-profile-avatar">
+
+              {profileImage && !imageError ? (
+                <img
+                  src={profileImage}
+                  alt={editorName}
+                  onError={() => setImageError(true)}
+                />
+              ) : (
+                <span>
+                  {editorName !== "Not available"
+                    ? editorName.charAt(0).toUpperCase()
+                    : "E"}
+                </span>
+              )}
+
+              <span className="editor-online-indicator"></span>
+
+            </div>
+
+            {/* HIDDEN IMAGE INPUT */}
+
+            <input
+              type="file"
+              ref={photoInputRef}
+              accept="image/*"
+              onChange={handlePhotoUpload}
+              className="editor-photo-file-input"
+            />
+
+            {/* CAMERA BUTTON */}
+
+            <button
+              type="button"
+              className="editor-photo-camera-btn"
+              title="Change profile photo"
+              disabled={photoUploading}
+              onClick={() => photoInputRef.current?.click()}
             >
-              {isInactive ? "×" : "✓"}
+              {photoUploading ? (
+                <span className="editor-photo-loader"></span>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M14 4h-4l-2 3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+              )}
+            </button>
+
+            {/* REMOVE PHOTO BUTTON */}
+
+            {profileImage && (
+              <button
+                type="button"
+                className="editor-photo-remove-btn"
+                onClick={handleRemovePhoto}
+                disabled={photoUploading}
+                title="Remove profile photo"
+              >
+                Remove Photo
+              </button>
+            )}
+
+          </div>
+
+          {/* BASIC INFORMATION */}
+
+          <div className="editor-profile-basic-info">
+
+            <h2>{editorName}</h2>
+
+            <span className="editor-role-badge">
+              {designation}
             </span>
 
-            <div>
-              <strong
-                className={`ep-account-status ${
-                  isInactive
-                    ? "ep-account-inactive"
-                    : "ep-account-active"
-                }`}
-              >
-                {profile.accountStatus}
-              </strong>
+            <p>
+              <span>✉</span>
+              {email}
+            </p>
 
-              <p>Account Status</p>
-            </div>
+            <p>
+              <span>☎</span>
+              {mobile}
+            </p>
+
+            <p>
+              <span>⌖</span>
+              {location}
+            </p>
+
           </div>
 
-          <div className="ep-account-item">
-            <span className="ep-account-icon blue">♙</span>
-
-            <div>
-              <strong>Editor</strong>
-              <p>Role</p>
-            </div>
-          </div>
-
-          <div className="ep-account-item">
-            <span className="ep-account-icon blue">▦</span>
-
-            <div>
-              <strong>Joining Date</strong>
-              <p>{formatDate(profile.joiningDate)}</p>
-            </div>
-          </div>
-
-          <button
-            className="ep-password-link"
-            type="button"
-            onClick={() => navigate("/editor/settings")}
-          >
-            <span>♙</span>
-
-            <div>
-              <strong>Change Password</strong>
-              <p>Go to Settings.</p>
-            </div>
-
-            <span className="ep-arrow">›</span>
-          </button>
         </div>
+
+        {/* PROFILE STATISTICS */}
+
+        <div className="editor-profile-stats">
+
+          <div className="editor-profile-stat-card total-stat">
+            <div className="editor-stat-icon">▤</div>
+
+            <h3>{summary.total_reviews}</h3>
+
+            <p>Total Reviews</p>
+          </div>
+
+          <div className="editor-profile-stat-card approved-stat">
+            <div className="editor-stat-icon">✓</div>
+
+            <h3>{summary.approved}</h3>
+
+            <p>Approved</p>
+          </div>
+
+          <div className="editor-profile-stat-card pending-stat">
+            <div className="editor-stat-icon">◷</div>
+
+            <h3>{summary.pending}</h3>
+
+            <p>Pending</p>
+          </div>
+
+        </div>
+
       </section>
 
-      <p className="ep-footer">
-        EM-AXIS News Management System
-      </p>
+      {/* PERSONAL DETAILS + PERFORMANCE */}
+
+      <div className="editor-profile-main-grid">
+
+        {/* PERSONAL DETAILS */}
+
+        <section className="editor-profile-card personal-details-card">
+
+          <div className="editor-profile-card-heading">
+            <h2>Personal Details</h2>
+
+            <div className="editor-details-heading-icon">
+              ▣
+            </div>
+          </div>
+
+          <div className="editor-personal-details">
+
+            <div className="editor-detail-row">
+              <span>Editor Name</span>
+
+              {editing ? (
+                <input
+                  type="text"
+                  name="full_name"
+                  value={formData.full_name}
+                  onChange={handleChange}
+                  placeholder="Enter editor name"
+                />
+              ) : (
+                <strong>{editorName}</strong>
+              )}
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Editor ID</span>
+              <strong>{editorDatabaseId}</strong>
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Email ID</span>
+              <strong>{email}</strong>
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Mobile Number</span>
+
+              {editing ? (
+                <input
+                  type="tel"
+                  name="mobile"
+                  value={formData.mobile}
+                  onChange={handleChange}
+                  maxLength={10}
+                  placeholder="Enter mobile number"
+                />
+              ) : (
+                <strong>{mobile}</strong>
+              )}
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Gender</span>
+
+              {editing ? (
+                <select
+                  name="gender"
+                  value={formData.gender}
+                  onChange={handleChange}
+                >
+                  <option value="">Select Gender</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              ) : (
+                <strong>
+                  {profile.gender || "Not available"}
+                </strong>
+              )}
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Designation</span>
+              <strong>{designation}</strong>
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Location</span>
+
+              {editing ? (
+                <input
+                  type="text"
+                  name="address"
+                  value={formData.address}
+                  onChange={handleChange}
+                  placeholder="Enter location"
+                />
+              ) : (
+                <strong>{location}</strong>
+              )}
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Joining Date</span>
+              <strong>{joiningDate}</strong>
+            </div>
+
+            <div className="editor-detail-row">
+              <span>Account Status</span>
+
+              {editing ? (
+                <select
+                  name="account_status"
+                  value={formData.account_status}
+                  onChange={handleChange}
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
+              ) : (
+                <span
+                  className={`editor-account-status ${
+                    isActive ? "status-active" : "status-inactive"
+                  }`}
+                >
+                  {accountStatus}
+                </span>
+              )}
+            </div>
+
+          </div>
+
+          {editing && (
+            <div className="editor-profile-form-actions">
+
+              <button
+                className="editor-profile-cancel-btn"
+                onClick={handleCancel}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+
+              <button
+                className="editor-profile-save-btn"
+                onClick={handleSave}
+                disabled={saving}
+              >
+                {saving ? "Saving..." : "Save Changes"}
+              </button>
+
+            </div>
+          )}
+
+        </section>
+
+        {/* PERFORMANCE OVERVIEW */}
+
+        <section className="editor-profile-card performance-card">
+
+          <div className="editor-profile-card-heading">
+
+            <h2>Performance Overview</h2>
+
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              aria-label="Performance period"
+            >
+              <option value="3">Last 3 Months</option>
+              <option value="6">Last 6 Months</option>
+              <option value="12">Last 12 Months</option>
+            </select>
+
+          </div>
+
+          {chartData.length > 0 ? (
+            <div className="editor-performance-chart">
+
+              {/* Y AXIS LABELS */}
+
+              <div className="editor-chart-y-labels">
+                {chartYLabels.map((value, index) => (
+                  <span key={index}>
+                    {value}
+                  </span>
+                ))}
+              </div>
+
+              {/* SVG CHART */}
+
+              <svg
+                viewBox="0 0 580 195"
+                className="editor-performance-svg"
+                role="img"
+                aria-label="Monthly editor reviews performance chart"
+              >
+
+                {/* HORIZONTAL GRID */}
+
+                {[35, 68, 102, 136, 170].map((y) => (
+                  <line
+                    key={y}
+                    x1="45"
+                    y1={y}
+                    x2="555"
+                    y2={y}
+                    className="editor-chart-grid-line"
+                  />
+                ))}
+
+                {/* VERTICAL GRID */}
+
+                {chartData.map((item, index) => {
+                  const x =
+                    45 +
+                    (index * 510) /
+                      Math.max(chartData.length - 1, 1);
+
+                  return (
+                    <line
+                      key={`vertical-${index}`}
+                      x1={x}
+                      y1="35"
+                      x2={x}
+                      y2="170"
+                      className="editor-chart-grid-line"
+                    />
+                  );
+                })}
+
+                {/* PERFORMANCE LINE */}
+
+                <polyline
+                  points={chartPoints}
+                  className="editor-chart-line"
+                />
+
+                {/* DATA POINTS */}
+
+                {chartData.map((item, index) => {
+                  const x =
+                    45 +
+                    (index * 510) /
+                      Math.max(chartData.length - 1, 1);
+
+                  const value = Number(item.submissions || 0);
+
+                  const y =
+                    170 - (value / chartMax) * 135;
+
+                  return (
+                    <g key={item.month_key || index}>
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r="5.5"
+                        className="editor-chart-point"
+                      />
+
+                      <title>
+                        {item.month}: {value} reviews
+                      </title>
+                    </g>
+                  );
+                })}
+
+              </svg>
+
+              {/* MONTH LABELS */}
+
+              <div className="editor-chart-months">
+                {chartData.map((item, index) => (
+                  <span key={item.month_key || index}>
+                    {item.month || item.label || ""}
+                  </span>
+                ))}
+              </div>
+
+            </div>
+          ) : (
+            <div className="editor-chart-empty">
+              <span>▥</span>
+
+              <p>No performance data available yet.</p>
+            </div>
+          )}
+
+          {/* PERFORMANCE TOTAL */}
+
+          <div className="editor-performance-total">
+            <span>Total Reviews</span>
+            <strong>{summary.total_reviews}</strong>
+          </div>
+
+        </section>
+
+      </div>
     </div>
   );
-}
+};
 
 export default EditorProfile;

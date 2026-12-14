@@ -21,43 +21,49 @@
 ===================================== */
 
 .head-main {
+  position: relative;
   width: calc(100% - 240px);
   min-height: calc(100vh - 76px);
   margin-left: 240px;
-  padding: 90px 18px 30px;
+  padding: 116px 18px 30px;
   background: #edf4ff;
   box-sizing: border-box;
   overflow: visible;
 }
 
 /* =====================================
-   BACK ARROW - OTHER PAGES ONLY
+   COMMON CHANNEL HEAD BACK BUTTON
+   SAME AS REPORTER BACK BUTTON
 ===================================== */
 
-.page-back-arrow-wrapper {
-  display: flex;
-  align-items: center;
-  padding: 0 0 12px;
-}
+.head-main > .head-back-button {
+  position: absolute;
+  top: 92px;
+  left: 26px;
 
-.page-back-arrow {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: #e0ebff;
-  color: #1762c5;
-  font-size: 26px;
+
+  border: 1px solid #dce5f2;
+  border-radius: 8px;
+
+  background: #ffffff;
+  color: #2456a6;
+
+  font-size: 25px;
   cursor: pointer;
+
+  z-index: 5;
   transition: 0.2s ease;
 }
 
-.page-back-arrow:hover {
-  background: #c9dcff;
-  transform: translateX(-3px);
+.head-main > .head-back-button:hover {
+  background: #2456a6;
+  color: #ffffff;
 }
 
 /* =====================================
@@ -102,7 +108,11 @@ body,
   .head-main {
     width: 100%;
     margin-left: 0;
-    padding: 90px 12px 25px;
+    padding: 116px 12px 25px;
+  }
+
+  .head-main > .head-back-button {
+    left: 16px;
   }
 
   .sidebar {

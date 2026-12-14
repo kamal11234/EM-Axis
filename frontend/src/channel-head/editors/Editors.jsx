@@ -1,12 +1,38 @@
+
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Editors.css";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_ORIGIN = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+)
+  .replace(/\/api\/?$/, "")
+  .replace(/\/+$/, "");
+
+const getProfileImageUrl = (image) => {
+  if (!image) return "";
+
+  const value = String(image).trim();
+
+  if (!value) return "";
+
+  if (/^(https?:\/\/|data:image\/|blob:)/i.test(value)) {
+    return value;
+  }
+
+  if (
+    value.length > 100 &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(value)
+  ) {
+    return `data:image/jpeg;base64,${value}`;
+  }
+
+  return `${API_ORIGIN}/${value.replace(/^\/+/, "")}`;
+};
 
 function Editors() {
-   const navigate = useNavigate();
+  const navigate = useNavigate();
+
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
   const [dateJoined, setDateJoined] = useState("");
@@ -22,7 +48,6 @@ function Editors() {
   const [deletingId, setDeletingId] = useState(null);
 
   const [showModal, setShowModal] = useState(false);
- 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -34,19 +59,25 @@ function Editors() {
     password: "",
     joined: "",
   };
+
   const today = new Date().toLocaleDateString("en-CA");
   const [newEditor, setNewEditor] = useState(emptyEditor);
 
-  // =====================================
   // AUTH TOKEN
-  // =====================================
-
   const getAuthHeaders = (includeContentType = false) => {
-    const storedUser = JSON.parse(
-      sessionStorage.getItem("emAxisUser") || "{}"
-    );
+    let storedUser = {};
 
-    if (!storedUser.token) {
+    try {
+      storedUser = JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
+    } catch {
+      storedUser = {};
+    }
+
+    const token = storedUser.token || storedUser.accessToken;
+
+    if (!token) {
       throw new Error("Session expired. Please login again.");
     }
 
@@ -54,14 +85,11 @@ function Editors() {
       ...(includeContentType && {
         "Content-Type": "application/json",
       }),
-      Authorization: `Bearer ${storedUser.token}`,
+      Authorization: `Bearer ${token}`,
     };
   };
 
-  // =====================================
   // PASSWORD VALIDATION
-  // =====================================
-
   const passwordRules = [
     {
       label: "Exactly 8 characters",
@@ -90,23 +118,20 @@ function Editors() {
   );
 
   const isEditorFormValid =
-  newEditor.name.trim().length > 0 &&
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim()) &&
-  /^\d{10}$/.test(newEditor.phone.trim()) &&
-  isPasswordValid &&
-  Boolean(newEditor.joined) &&
-  newEditor.joined <= today;
+    newEditor.name.trim().length > 0 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEditor.email.trim()) &&
+    /^\d{10}$/.test(newEditor.phone.trim()) &&
+    isPasswordValid &&
+    Boolean(newEditor.joined) &&
+    newEditor.joined <= today;
 
-  // =====================================
   // FETCH EDITORS
-  // =====================================
-
   const fetchEditors = async () => {
     try {
       setError("");
 
       const response = await fetch(
-        `${API_BASE_URL}/api/channel-head/editors`,
+        `${API_ORIGIN}/api/channel-head/editors`,
         {
           method: "GET",
           headers: getAuthHeaders(),
@@ -129,15 +154,22 @@ function Editors() {
             `EDT-${String(item.id).padStart(3, "0")}`,
           name: item.name || item.full_name || "",
           email: item.email || "",
-          phone: item.mobile || "",
+          phone: item.mobile || item.mobile_number || "",
+          profileImage: getProfileImageUrl(
+            item.profile_image ||
+            item.profile_photo ||
+            item.profileImage ||
+            item.avatar ||
+            ""
+          ),
           totalReviewed: Number(item.total_reviewed) || 0,
           approved: Number(item.approved) || 0,
           rejected: Number(item.rejected) || 0,
           published: Number(item.published) || 0,
           avgReviewTime: item.avg_review_time || "N/A",
           status:
-            String(item.status || "Active").toLowerCase() ===
-            "inactive"
+            String(item.status || item.account_status || "Active")
+              .toLowerCase() === "inactive"
               ? "Inactive"
               : "Active",
           joined: item.joining_date
@@ -158,10 +190,7 @@ function Editors() {
     fetchEditors();
   }, []);
 
-  // =====================================
   // AUTO HIDE SUCCESS POPUP
-  // =====================================
-
   useEffect(() => {
     if (!successMessage) return;
 
@@ -172,10 +201,7 @@ function Editors() {
     return () => clearTimeout(timer);
   }, [successMessage]);
 
-  // =====================================
   // FILTER AND SORT
-  // =====================================
-
   const filteredEditors = useMemo(() => {
     const searchText = search.trim().toLowerCase();
 
@@ -223,10 +249,7 @@ function Editors() {
     return result;
   }, [editors, search, status, dateJoined, sortBy]);
 
-  // =====================================
   // PAGINATION
-  // =====================================
-
   const totalPages = Math.max(
     1,
     Math.ceil(filteredEditors.length / rowsPerPage)
@@ -239,10 +262,7 @@ function Editors() {
     startIndex + rowsPerPage
   );
 
-  // =====================================
   // DATABASE STATISTICS
-  // =====================================
-
   const totalEditors = editors.length;
 
   const activeCount = editors.filter(
@@ -277,10 +297,7 @@ function Editors() {
     (a, b) => b.totalReviewed - a.totalReviewed
   )[0];
 
-  // =====================================
   // RESET FILTERS
-  // =====================================
-
   const resetFilters = () => {
     setSearch("");
     setStatus("All");
@@ -290,10 +307,7 @@ function Editors() {
     setActiveMenu(null);
   };
 
-  // =====================================
   // ADD EDITOR
-  // =====================================
-
   const addEditor = async (e) => {
     e.preventDefault();
 
@@ -329,13 +343,18 @@ function Editors() {
       return;
     }
 
+    if (newEditor.joined > today) {
+      setError("Joining date cannot be in the future.");
+      return;
+    }
+
     try {
       setSaving(true);
       setError("");
       setSuccessMessage("");
 
       const response = await fetch(
-        `${API_BASE_URL}/api/channel-head/editors`,
+        `${API_ORIGIN}/api/channel-head/editors`,
         {
           method: "POST",
           headers: getAuthHeaders(true),
@@ -375,10 +394,7 @@ function Editors() {
     }
   };
 
-  // =====================================
   // ACTIVATE / DEACTIVATE EDITOR
-  // =====================================
-
   const toggleEditorStatus = async (editor) => {
     const nextStatus =
       editor.status === "Active" ? "Inactive" : "Active";
@@ -390,7 +406,7 @@ function Editors() {
       setSuccessMessage("");
 
       const response = await fetch(
-        `${API_BASE_URL}/api/channel-head/editors/${editor.id}/status`,
+        `${API_ORIGIN}/api/channel-head/editors/${editor.id}/status`,
         {
           method: "PATCH",
           headers: getAuthHeaders(true),
@@ -420,10 +436,7 @@ function Editors() {
     }
   };
 
-  // =====================================
   // DELETE EDITOR
-  // =====================================
-
   const deleteEditor = async (editor) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete editor "${editor.name}" (${editor.editorCode})?`
@@ -438,7 +451,7 @@ function Editors() {
       setSuccessMessage("");
 
       const response = await fetch(
-        `${API_BASE_URL}/api/channel-head/editors/${editor.id}`,
+        `${API_ORIGIN}/api/channel-head/editors/${editor.id}`,
         {
           method: "DELETE",
           headers: getAuthHeaders(),
@@ -464,24 +477,18 @@ function Editors() {
     }
   };
 
-  // =====================================
   // VIEW EDITOR PROFILE
-  // =====================================
-
   const viewEditorProfile = (editor) => {
-  setActiveMenu(null);
+    setActiveMenu(null);
 
-  navigate(`/channel-head/editors/${editor.id}`, {
-    state: {
-      editor,
-    },
-  });
-};
+    navigate(`/channel-head/editors/${editor.id}`, {
+      state: {
+        editor,
+      },
+    });
+  };
 
-  // =====================================
   // FORMAT DATE
-  // =====================================
-
   const formatDate = (date) => {
     if (!date) return "—";
 
@@ -496,10 +503,7 @@ function Editors() {
     });
   };
 
-  // =====================================
   // OPEN ADD EDITOR MODAL
-  // =====================================
-
   const openAddEditorModal = () => {
     setNewEditor({ ...emptyEditor });
     setShowPassword(false);
@@ -508,10 +512,7 @@ function Editors() {
     setShowModal(true);
   };
 
-  // =====================================
   // CLOSE ADD EDITOR MODAL
-  // =====================================
-
   const closeAddEditorModal = () => {
     if (saving) return;
 
@@ -523,7 +524,6 @@ function Editors() {
     <div className="ch-reporters ch-editors">
 
       {/* PAGE HEADER */}
-
       <div className="reporters-page-heading">
         <div>
           <h1>Editors Management</h1>
@@ -540,7 +540,6 @@ function Editors() {
       </div>
 
       {/* ERROR MESSAGE */}
-
       {error && (
         <div className="reporter-message reporter-error">
           {error}
@@ -548,7 +547,6 @@ function Editors() {
       )}
 
       {/* SUCCESS POPUP */}
-
       {successMessage && (
         <div className="reporter-success-popup" role="status">
           <div className="success-popup-icon">✓</div>
@@ -569,7 +567,6 @@ function Editors() {
       )}
 
       {/* STATISTICS CARDS */}
-
       <section className="reporters-stats">
 
         <div className="reporter-stat-card">
@@ -607,7 +604,6 @@ function Editors() {
       </section>
 
       {/* FILTER PANEL */}
-
       <section className="reporters-filter-panel">
 
         <div className="reporter-search-box">
@@ -684,7 +680,6 @@ function Editors() {
       </section>
 
       {/* EDITORS TABLE */}
-
       <section className="reporters-table-panel">
 
         <div className="reporters-table-scroll">
@@ -719,9 +714,47 @@ function Editors() {
 
                     <td>
                       <div className="reporter-avatar">
-                        {editor.name
-                          ? editor.name.charAt(0).toUpperCase()
-                          : "E"}
+                        {editor.profileImage ? (
+                          <img
+                            src={editor.profileImage}
+                            alt={`${editor.name || "Editor"} profile`}
+                            loading="lazy"
+                            onError={(event) => {
+                              event.currentTarget.style.display = "none";
+
+                              const fallback =
+                                event.currentTarget.parentElement.querySelector(
+                                  ".editor-avatar-fallback"
+                                );
+
+                              if (fallback) {
+                                fallback.style.display = "flex";
+                              }
+                            }}
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "cover",
+                              borderRadius: "50%",
+                              display: "block",
+                            }}
+                          />
+                        ) : null}
+
+                        <span
+                          className="editor-avatar-fallback"
+                          style={{
+                            display: editor.profileImage ? "none" : "flex",
+                            width: "100%",
+                            height: "100%",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          {editor.name
+                            ? editor.name.charAt(0).toUpperCase()
+                            : "E"}
+                        </span>
                       </div>
                     </td>
 
@@ -836,7 +869,6 @@ function Editors() {
         </div>
 
         {/* PAGINATION */}
-
         <div className="reporters-pagination">
 
           <div className="rows-per-page">
@@ -909,7 +941,6 @@ function Editors() {
       </section>
 
       {/* EDITOR PERFORMANCE SUMMARY */}
-
       <section className="editor-performance-section">
 
         <div className="editor-performance-heading">
@@ -970,10 +1001,7 @@ function Editors() {
         </div>
       </section>
 
-    
-
       {/* ADD EDITOR MODAL */}
-
       {showModal && (
         <div
           className="reporter-modal-overlay"
@@ -1096,21 +1124,21 @@ function Editors() {
               </div>
 
               <label>
-                  Date Joined <span className="required-star">*</span>
-                </label>
+                Date Joined <span className="required-star">*</span>
+              </label>
 
-                <input
-                  required
-                  type="date"
-                  max={today}
-                  value={newEditor.joined}
-                  onChange={(e) =>
-                    setNewEditor({
-                      ...newEditor,
-                      joined: e.target.value,
-                    })
-                  }
-                />
+              <input
+                required
+                type="date"
+                max={today}
+                value={newEditor.joined}
+                onChange={(e) =>
+                  setNewEditor({
+                    ...newEditor,
+                    joined: e.target.value,
+                  })
+                }
+              />
 
               <div className="reporter-modal-actions">
 

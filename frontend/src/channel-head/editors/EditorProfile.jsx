@@ -3,23 +3,54 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import "./EditorProfile.css";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_ORIGIN = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+)
+  .replace(/\/api\/?$/, "")
+  .replace(/\/+$/, "");
 
 const getToken = () => {
   try {
-    const user = JSON.parse(sessionStorage.getItem("emAxisUser") || "{}");
+    const user = JSON.parse(
+      sessionStorage.getItem("emAxisUser") || "{}"
+    );
+
     return user.token || user.accessToken || "";
   } catch {
     return "";
   }
 };
 
+// PROFILE IMAGE URL HANDLER
+const getProfileImageUrl = (image) => {
+  if (!image) return "";
+
+  const value = String(image).trim();
+
+  if (!value) return "";
+
+  if (/^(https?:\/\/|data:image\/|blob:)/i.test(value)) {
+    return value;
+  }
+
+  if (
+    value.length > 100 &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(value)
+  ) {
+    return `data:image/jpeg;base64,${value}`;
+  }
+
+  return `${API_ORIGIN}/${value.replace(/^\/+/, "")}`;
+};
+
 const formatDate = (date) => {
   if (!date) return "Not available";
 
   const parsedDate = new Date(date);
-  if (Number.isNaN(parsedDate.getTime())) return "Not available";
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "Not available";
+  }
 
   return parsedDate.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -61,19 +92,30 @@ function EditorProfile() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
 
+  // FETCH EDITOR PROFILE AND REVIEWED NEWS
   useEffect(() => {
     let active = true;
 
     const fetchEditorProfile = async () => {
       setLoading(true);
+      setNewsLoading(true);
       setError("");
+      setNewsError("");
 
       try {
+        const token = getToken();
+
+        if (!token) {
+          throw new Error(
+            "Login session expired. Please login again."
+          );
+        }
+
         const response = await fetch(
-          `${API_BASE_URL}/api/channel-head/editors/${id}/profile`,
+          `${API_ORIGIN}/api/channel-head/editors/${id}/profile`,
           {
             headers: {
-              Authorization: `Bearer ${getToken()}`,
+              Authorization: `Bearer ${token}`,
             },
           }
         );
@@ -89,23 +131,33 @@ function EditorProfile() {
         if (!active) return;
 
         setEditor(result.editor || null);
+
         setNews(
           Array.isArray(result.reviewedNews)
             ? result.reviewedNews
             : []
         );
+
         setSummary(result.summary || {});
       } catch (err) {
         if (!active) return;
+
         console.error("EDITOR PROFILE ERROR:", err);
-        setError(err.message || "Failed to load editor profile.");
+
+        setError(
+          err.message || "Failed to load editor profile."
+        );
       } finally {
-        if (active) setLoading(false);
-        if (active) setNewsLoading(false);
+        if (active) {
+          setLoading(false);
+          setNewsLoading(false);
+        }
       }
     };
 
-    fetchEditorProfile();
+    if (id) {
+      fetchEditorProfile();
+    }
 
     return () => {
       active = false;
@@ -120,30 +172,44 @@ function EditorProfile() {
 
   const editorId = editor?.id || id;
   const editorEmail = editor?.email || "Not available";
+
   const editorPhone =
     editor?.mobile ||
     editor?.mobile_number ||
     editor?.phone ||
     "Not available";
 
-  const profileImage =
+  // EDITOR PROFILE IMAGE
+  const profileImage = getProfileImageUrl(
     editor?.profile_image ||
     editor?.profile_photo ||
     editor?.profileImage ||
     editor?.avatar ||
-    "";
+    ""
+  );
 
   const filteredNews = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return news.filter((item) => {
       const title = String(
-        item.news_title || item.title || item.news_slug || ""
+        item.news_title ||
+        item.title ||
+        item.news_slug ||
+        ""
       ).toLowerCase();
 
-      const format = String(item.news_format || "").toLowerCase();
-      const reporter = String(item.reporter_name || "").toLowerCase();
-      const reviewStatus = String(item.review_status || "").toLowerCase();
+      const format = String(
+        item.news_format || ""
+      ).toLowerCase();
+
+      const reporter = String(
+        item.reporter_name || ""
+      ).toLowerCase();
+
+      const reviewStatus = String(
+        item.review_status || ""
+      ).toLowerCase();
 
       const matchesSearch =
         !query ||
@@ -159,6 +225,7 @@ function EditorProfile() {
     });
   }, [news, search, statusFilter]);
 
+  // PERFORMANCE STATISTICS
   const stats = useMemo(() => {
     return {
       total: summary.totalReviewed ?? news.length,
@@ -244,19 +311,42 @@ function EditorProfile() {
       <section className="ep-profile-card">
         <div className="ep-profile-main">
 
+          {/* EDITOR PROFILE PHOTO */}
           <div className="ep-avatar">
             {profileImage ? (
-              <img
-                src={
-                  profileImage.startsWith("http")
-                    ? profileImage
-                    : `${API_BASE_URL}${profileImage}`
-                }
-                alt={editorName}
-                onError={(event) => {
-                  event.currentTarget.style.display = "none";
-                }}
-              />
+              <>
+                <img
+                  src={profileImage}
+                  alt={`${editorName} profile`}
+                  loading="lazy"
+                  onError={(event) => {
+                    event.currentTarget.style.display = "none";
+
+                    const fallback =
+                      event.currentTarget.parentElement.querySelector(
+                        ".ep-avatar-fallback-text"
+                      );
+
+                    if (fallback) {
+                      fallback.style.display = "flex";
+                    }
+                  }}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    borderRadius: "50%",
+                    display: "block",
+                  }}
+                />
+
+                <span
+                  className="ep-avatar-fallback-text"
+                  style={{ display: "none" }}
+                >
+                  {getInitials(editorName)}
+                </span>
+              </>
             ) : (
               <span>{getInitials(editorName)}</span>
             )}
@@ -271,18 +361,25 @@ function EditorProfile() {
 
             <span
               className={`ep-account-status ${
-                String(editor.account_status || "")
+                String(
+                  editor.account_status ||
+                  editor.status ||
+                  ""
+                )
                   .toLowerCase()
                   .includes("inactive")
                   ? "inactive"
                   : "active"
               }`}
             >
-              {editor.account_status || "Active"}
+              {editor.account_status ||
+                editor.status ||
+                "Active"}
             </span>
           </div>
         </div>
 
+        {/* EDITOR DETAILS */}
         <div className="ep-profile-details">
 
           <div className="ep-detail-item">
@@ -305,7 +402,9 @@ function EditorProfile() {
             <span className="ep-detail-icon">📍</span>
             <div>
               <small>Address</small>
-              <strong>{editor.address || "Not available"}</strong>
+              <strong>
+                {editor.address || "Not available"}
+              </strong>
             </div>
           </div>
 
@@ -314,7 +413,9 @@ function EditorProfile() {
             <div>
               <small>Joining Date</small>
               <strong>
-                {formatDate(editor.joining_date || editor.created_at)}
+                {formatDate(
+                  editor.joining_date || editor.created_at
+                )}
               </strong>
             </div>
           </div>
@@ -323,7 +424,9 @@ function EditorProfile() {
             <span className="ep-detail-icon">👤</span>
             <div>
               <small>Gender</small>
-              <strong>{editor.gender || "Not available"}</strong>
+              <strong>
+                {editor.gender || "Not available"}
+              </strong>
             </div>
           </div>
 
@@ -412,6 +515,7 @@ function EditorProfile() {
           </span>
         </div>
 
+        {/* SEARCH AND FILTER */}
         <div className="ep-news-filters">
 
           <div className="ep-search-box">
@@ -420,13 +524,17 @@ function EditorProfile() {
               type="text"
               placeholder="Search news by title, format or reporter..."
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
             />
           </div>
 
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) =>
+              setStatusFilter(event.target.value)
+            }
           >
             <option value="All">All Review Status</option>
             <option value="Pending">Pending</option>
@@ -470,6 +578,7 @@ function EditorProfile() {
                 ) : filteredNews.length > 0 ? (
                   filteredNews.map((item, index) => (
                     <tr key={item.news_id || item.id || index}>
+
                       <td className="ep-serial-cell">
                         {index + 1}
                       </td>
@@ -481,9 +590,13 @@ function EditorProfile() {
                           "Untitled News"}
                       </td>
 
-                      <td>{item.news_format || "Not available"}</td>
+                      <td>
+                        {item.news_format || "Not available"}
+                      </td>
 
-                      <td>{item.reporter_name || "Not available"}</td>
+                      <td>
+                        {item.reporter_name || "Not available"}
+                      </td>
 
                       <td>
                         <span
@@ -505,11 +618,14 @@ function EditorProfile() {
                         </span>
                       </td>
 
-                      <td>{formatDate(item.reviewed_at)}</td>
+                      <td>
+                        {formatDate(item.reviewed_at)}
+                      </td>
 
                       <td className="ep-table-feedback">
                         {item.editor_feedback || "No feedback provided"}
                       </td>
+
                     </tr>
                   ))
                 ) : (

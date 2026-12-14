@@ -259,22 +259,95 @@
   font-weight: 700;
 }
 
-/* CHART CONTROLS */
+/* =========================================
+   NEWS ACTIVITY CHART PANEL
+========================================= */
+
+.overview-panel {
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 20px 22px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.overview-panel .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 12px;
+}
+
+.overview-panel .panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #263b5b;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.overview-panel .panel-heading p {
+  margin: 5px 0 0;
+  color: #8490a1;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.activity-heading-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #edf4ff;
+  color: #2875d7;
+}
+
+/* =========================================
+   CHART CONTROLS
+========================================= */
 
 .editor-chart-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
-.panel-heading select {
-  padding: 8px 12px;
-  color: #17233f;
-  background: #ffffff;
-  border: 1px solid #dce4f0;
-  border-radius: 20px;
+.editor-period-toggle {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  gap: 3px;
+  background: #eef3fb;
+  border-radius: 10px;
+}
+
+.editor-period-toggle button {
+  border: none;
   outline: none;
+  background: transparent;
+  color: #53647b;
+  padding: 9px 15px;
+  border-radius: 8px;
   font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.editor-period-toggle button.active {
+  background: #2875d7;
+  color: #ffffff;
+  box-shadow: 0 2px 5px rgba(40, 117, 215, 0.2);
+}
+
+.editor-period-toggle button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .editor-refresh-btn {
@@ -298,32 +371,35 @@
 }
 
 /* =========================================
-   LINE CHART LEGEND
+   SIX SERIES LEGEND - NO DRAFT
 ========================================= */
 
-.chart-legend {
+.overview-panel .chart-legend {
   display: flex;
-  justify-content: center;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
-  gap: 20px;
-  margin: 15px 0 12px;
+  gap: 18px 22px;
+  margin: 14px 0 17px;
+  padding: 0 5px;
 }
 
-.chart-legend span {
-  display: flex;
+.overview-panel .chart-legend span {
+  display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: #64748b;
+  color: #56657a;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-.chart-legend i {
-  display: inline-block;
+.overview-panel .chart-legend i {
   width: 9px;
   height: 9px;
+  display: inline-block;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
 /* =========================================
@@ -334,52 +410,41 @@
   width: 100%;
   min-width: 0;
   min-height: 235px;
-  padding: 10px 5px 5px;
-  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
 }
 
 .editor-svg-chart-wrapper {
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: hidden;
 }
 
 .editor-svg-line-chart {
   display: block;
   width: 100%;
-  min-width: 520px;
-  height: auto;
+  min-width: 0;
+  height: 225px;
   overflow: visible;
 }
 
+.editor-svg-line-chart text {
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
 .line-chart-axis-label {
-  fill: #64748b;
-  font-family: "Segoe UI", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
+  fill: #657286;
+  font-size: 11px;
+  font-family: inherit;
 }
 
-/* WEEKDAY LABELS BELOW SVG */
-
-.editor-weekday-labels {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  width: 100%;
-  min-width: 520px;
-  padding: 8px 18px 12px 48px;
-  margin-top: 0;
-  box-sizing: border-box;
-}
-
-.editor-weekday-labels span {
-  display: block;
-  color: #64748b;
-  font-family: "Segoe UI", sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  text-align: center;
-  white-space: nowrap;
+.chart-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  color: #8490a1;
+  font-size: 13px;
 }
 
 /* =========================================
@@ -852,6 +917,11 @@
   .editor-donut-layout {
     justify-content: center;
   }
+
+  .overview-panel .chart-legend {
+    justify-content: center;
+    gap: 13px 17px;
+  }
 }
 
 /* =========================================
@@ -892,6 +962,34 @@
 
   .editor-donut-layout {
     gap: 12px;
+  }
+
+  .overview-panel .panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .editor-chart-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .overview-panel .chart-legend {
+    justify-content: flex-start;
+    gap: 12px 15px;
+  }
+
+  .editor-svg-chart-wrapper {
+    overflow-x: auto;
+  }
+
+  .editor-svg-line-chart {
+    min-width: 520px;
+    height: 220px;
+  }
+
+  .editor-period-toggle {
+    align-self: flex-start;
   }
 }
 
@@ -934,163 +1032,45 @@
   .distribution-legend {
     width: 100%;
   }
-
-  .editor-svg-line-chart,
-  .editor-weekday-labels {
-    min-width: 600px;
-  }
 }
 
 @media (max-width: 400px) {
   .editor-stats-grid {
     grid-template-columns: 1fr;
   }
-}
-/* =====================================
-   NEWS ACTIVITY CHART - SCREENSHOT STYLE
-===================================== */
 
-.overview-panel {
-  background: #ffffff;
-  border-radius: 14px;
-  padding: 20px 22px;
-  min-width: 0;
-  overflow: hidden;
-}
+  .overview-panel {
+    padding: 15px 12px;
+  }
 
-.overview-panel .panel-heading {
+  .overview-panel .chart-legend span {
+    font-size: 10px;
+  }
+
+  .editor-period-toggle button {
+    padding: 8px 12px;
+  }
+}
+.editor-table-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 15px;
-  margin-bottom: 20px;
+  gap: 12px;
+  padding: 13px 15px;
+  border-top: 1px solid #edf0f5;
+  color: #7a8798;
+  font-size: 11px;
 }
 
-.overview-panel .panel-heading h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.editor-table-footer strong {
   color: #263b5b;
-  font-size: 16px;
-  font-weight: 700;
+  font-weight: 750;
 }
 
-.activity-heading-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: #edf4ff;
-  color: #2875d7;
-}
-
-/* WEEKLY MONTHLY TOGGLE */
-
-.editor-period-toggle {
-  display: flex;
-  align-items: center;
-  padding: 4px;
-  gap: 3px;
-  background: #eef3fb;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.editor-period-toggle button {
-  border: none;
-  outline: none;
-  background: transparent;
-  color: #53647b;
-  padding: 9px 17px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: 0.2s ease;
-}
-
-.editor-period-toggle button.active {
-  background: #2875d7;
-  color: #ffffff;
-  box-shadow: 0 2px 5px rgba(40, 117, 215, 0.2);
-}
-
-.editor-period-toggle button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-/* SIX SERIES LEGEND */
-
-.overview-panel .chart-legend {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  margin: 8px 0 20px;
-}
-
-.overview-panel .chart-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #56657a;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.overview-panel .chart-legend i {
-  width: 9px;
-  height: 9px;
-  display: inline-block;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-/* CHART AREA */
-
-.editor-line-chart {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.editor-svg-chart-wrapper {
-  width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.editor-svg-line-chart {
-  display: block;
-  width: 100%;
-  min-width: 520px;
-  height: auto;
-  overflow: visible;
-}
-
-.line-chart-axis-label {
-  fill: #657286;
-  font-size: 11px;
-  font-family: inherit;
-}
-
-@media (max-width: 768px) {
-  .overview-panel .panel-heading {
+@media (max-width: 500px) {
+  .editor-table-footer {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .editor-period-toggle {
-    align-self: flex-end;
-  }
-
-  .overview-panel .chart-legend {
-    justify-content: flex-start;
-    gap: 10px 14px;
+    gap: 7px;
   }
 }

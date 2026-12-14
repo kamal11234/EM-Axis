@@ -1,9 +1,36 @@
+
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./Reporters.css";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+const API_ORIGIN = API_BASE_URL
+  .replace(/\/api\/?$/, "")
+  .replace(/\/+$/, "");
+
+// =====================================
+// PROFILE IMAGE URL HANDLER
+// =====================================
+
+const getProfileImageUrl = (image) => {
+  if (!image) return "";
+
+  const value = String(image).trim();
+
+  if (!value) return "";
+
+  if (
+    /^https?:\/\//i.test(value) ||
+    /^data:image\//i.test(value) ||
+    /^blob:/i.test(value)
+  ) {
+    return value;
+  }
+
+  return `${API_ORIGIN}/${value.replace(/^\/+/, "")}`;
+};
 
 function Reporters() {
   const [search, setSearch] = useState("");
@@ -32,14 +59,15 @@ function Reporters() {
     password: "",
     joined: "",
   };
+
   const navigate = useNavigate();
   const today = new Date();
 
-const maxJoiningDate = [
-  today.getFullYear(),
-  String(today.getMonth() + 1).padStart(2, "0"),
-  String(today.getDate()).padStart(2, "0"),
-].join("-");
+  const maxJoiningDate = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
 
   const [newReporter, setNewReporter] = useState(emptyReporter);
 
@@ -77,12 +105,12 @@ const maxJoiningDate = [
   );
 
   const isReporterFormValid =
-  newReporter.name.trim().length > 0 &&
-  isEmailValid &&
-  /^\d{10}$/.test(newReporter.phone.trim()) &&
-  isPasswordValid &&
-  Boolean(newReporter.joined) &&
-  newReporter.joined <= maxJoiningDate;
+    newReporter.name.trim().length > 0 &&
+    isEmailValid &&
+    /^\d{10}$/.test(newReporter.phone.trim()) &&
+    isPasswordValid &&
+    Boolean(newReporter.joined) &&
+    newReporter.joined <= maxJoiningDate;
 
   // =====================================
   // FETCH REPORTERS
@@ -93,16 +121,21 @@ const maxJoiningDate = [
       setError("");
 
       const storedUser = JSON.parse(
-  sessionStorage.getItem("emAxisUser") || "null"
-);
+        sessionStorage.getItem("emAxisUser") || "null"
+      );
 
-const token = storedUser?.token;
+      const token = storedUser?.token || storedUser?.accessToken;
 
-const response = await fetch(`${API_BASE_URL}/api/reporters`, {
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
+      if (!token) {
+        throw new Error("Login session expired. Please login again.");
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/reporters`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
       const data = await response.json();
 
       if (!response.ok || !data.success) {
@@ -111,27 +144,53 @@ const response = await fetch(`${API_BASE_URL}/api/reporters`, {
 
       const formattedReporters = (data.reporters || []).map((item) => ({
         id: item.id,
+
         reporterCode:
           item.reporterCode || `REP-${String(item.id).padStart(3, "0")}`,
-        name: item.name || "",
+
+        name: item.name || item.full_name || "",
         email: item.email || "",
-        phone: item.mobile || "",
+        phone: item.mobile || item.phone || "",
+
+        // REPORTER PROFILE IMAGE FROM DATABASE
+        profile_image:
+          item.profile_image ||
+          item.profileImage ||
+          item.profile_photo ||
+          item.avatar ||
+          "",
+
         total: Number(item.total) || 0,
         pending: Number(item.pending) || 0,
         approved: Number(item.approved) || 0,
         rejected: Number(item.rejected) || 0,
         published: Number(item.published) || 0,
+
         status:
           String(item.status || "Active").toLowerCase() === "inactive"
             ? "Inactive"
             : "Active",
+
         joined: item.joining_date
           ? String(item.joining_date).slice(0, 10)
           : "",
       }));
 
+      console.log("CHANNEL HEAD REPORTER DATA:", formattedReporters);
+
+      console.log(
+        "CHANNEL HEAD REPORTER IMAGES:",
+        formattedReporters.map((reporter) => ({
+          id: reporter.id,
+          name: reporter.name,
+          hasImage: Boolean(reporter.profile_image),
+          imageLength: reporter.profile_image?.length || 0,
+        }))
+      );
+
       setReporters(formattedReporters);
     } catch (err) {
+      console.error("FETCH REPORTERS ERROR:", err);
       setError(err.message || "Unable to load reporters.");
     } finally {
       setLoading(false);
@@ -274,69 +333,67 @@ const response = await fetch(`${API_BASE_URL}/api/reporters`, {
   // ADD REPORTER
   // =====================================
 
-  
-const addReporter = async (e) => {
-  e.preventDefault();
+  const addReporter = async (e) => {
+    e.preventDefault();
 
-  if (!isReporterFormValid) {
-    setError("Please complete all required fields correctly.");
-    return;
-  }
-
-  try {
-    setSaving(true);
-    setError("");
-    setSuccessMessage("");
-
-    const storedUser = JSON.parse(
-      sessionStorage.getItem("emAxisUser") || "null"
-    );
-
-    const token = storedUser?.token;
-
-    if (!token) {
-      throw new Error("Please login again as Channel Head.");
+    if (!isReporterFormValid) {
+      setError("Please complete all required fields correctly.");
+      return;
     }
 
-    const response = await fetch(
-      `${API_BASE_URL}/api/channel-head/reporters`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          full_name: newReporter.name.trim(),
-          email: newReporter.email.trim(),
-          mobile: newReporter.phone.trim(),
-          password: newReporter.password,
-          joining_date: newReporter.joined,
-        }),
+    try {
+      setSaving(true);
+      setError("");
+      setSuccessMessage("");
+
+      const storedUser = JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "null"
+      );
+
+      const token = storedUser?.token || storedUser?.accessToken;
+
+      if (!token) {
+        throw new Error("Please login again as Channel Head.");
       }
-    );
 
-    const data = await response.json();
+      const response = await fetch(
+        `${API_BASE_URL}/api/channel-head/reporters`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            full_name: newReporter.name.trim(),
+            email: newReporter.email.trim(),
+            mobile: newReporter.phone.trim(),
+            password: newReporter.password,
+            joining_date: newReporter.joined,
+          }),
+        }
+      );
 
-    if (!response.ok || !data.success) {
-      throw new Error(data.message || "Unable to add reporter.");
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to add reporter.");
+      }
+
+      setNewReporter(emptyReporter);
+      setShowReporterPassword(false);
+      setShowModal(false);
+      setCurrentPage(1);
+
+      await fetchReporters();
+
+      setSuccessMessage("Reporter added successfully.");
+    } catch (err) {
+      setError(err.message || "Unable to add reporter.");
+    } finally {
+      setSaving(false);
     }
-
-    setNewReporter(emptyReporter);
-    setShowReporterPassword(false);
-    setShowModal(false);
-    setCurrentPage(1);
-
-    await fetchReporters();
-
-    setSuccessMessage("Reporter added successfully.");
-  } catch (err) {
-    setError(err.message || "Unable to add reporter.");
-  } finally {
-    setSaving(false);
-  }
-};
-
+  };
 
   // =====================================
   // ACTIVATE / DEACTIVATE REPORTER
@@ -352,21 +409,23 @@ const addReporter = async (e) => {
       setSuccessMessage("");
       setActiveMenu(null);
 
-     const storedUser = JSON.parse(
-  sessionStorage.getItem("emAxisUser") || "{}"
-);
+      const storedUser = JSON.parse(
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
 
-const response = await fetch(
-  `${API_BASE_URL}/api/reporters/${reporter.id}/status`,
-  {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${storedUser.token}`,
-    },
-    body: JSON.stringify({ status: nextStatus }),
-  }
-);
+      const token = storedUser?.token || storedUser?.accessToken;
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/reporters/${reporter.id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status: nextStatus }),
+        }
+      );
 
       const data = await response.json();
 
@@ -404,18 +463,20 @@ const response = await fetch(
       setSuccessMessage("");
 
       const storedUser = JSON.parse(
-  sessionStorage.getItem("emAxisUser") || "{}"
-);
+        sessionStorage.getItem("emAxisUser") || "{}"
+      );
 
-const response = await fetch(
-  `${API_BASE_URL}/api/reporters/${reporter.id}`,
-  {
-    method: "DELETE",
-    headers: {
-      Authorization: `Bearer ${storedUser.token}`,
-    },
-  }
-);
+      const token = storedUser?.token || storedUser?.accessToken;
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/reporters/${reporter.id}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
       const data = await response.json();
 
@@ -439,14 +500,14 @@ const response = await fetch(
   // =====================================
 
   const viewReporterProfile = (reporter) => {
-  setActiveMenu(null);
+    setActiveMenu(null);
 
-  navigate(`/channel-head/reporters/${reporter.id}`, {
-    state: {
-      reporter,
-    },
-  });
-};
+    navigate(`/channel-head/reporters/${reporter.id}`, {
+      state: {
+        reporter,
+      },
+    });
+  };
 
   // =====================================
   // FORMAT DATE
@@ -476,6 +537,44 @@ const response = await fetch(
     setError("");
     setSuccessMessage("");
     setShowModal(true);
+  };
+
+  // =====================================
+  // REPORTER AVATAR
+  // =====================================
+
+  const renderReporterAvatar = (reporter) => {
+    const imageUrl = getProfileImageUrl(reporter.profile_image);
+
+    return (
+      <div className="reporter-avatar">
+        {imageUrl && (
+          <img
+            src={imageUrl}
+            alt={reporter.name || "Reporter"}
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+
+              const fallback = e.currentTarget.nextElementSibling;
+
+              if (fallback) {
+                fallback.style.display = "flex";
+              }
+            }}
+          />
+        )}
+
+        <span
+          style={{
+            display: imageUrl ? "none" : "flex",
+          }}
+        >
+          {reporter.name
+            ? reporter.name.charAt(0).toUpperCase()
+            : "R"}
+        </span>
+      </div>
+    );
   };
 
   return (
@@ -664,11 +763,7 @@ const response = await fetch(
                 visibleReporters.map((reporter) => (
                   <tr key={reporter.id}>
                     <td>
-                      <div className="reporter-avatar">
-                        {reporter.name
-                          ? reporter.name.charAt(0).toUpperCase()
-                          : "R"}
-                      </div>
+                      {renderReporterAvatar(reporter)}
                     </td>
 
                     <td className="reporter-name">{reporter.name}</td>
@@ -883,7 +978,6 @@ const response = await fetch(
           </div>
         </div>
       </section>
-                
 
       {/* ADD REPORTER MODAL */}
 
@@ -914,6 +1008,7 @@ const response = await fetch(
               <label>
                 Reporter Name <span className="required-star">*</span>
               </label>
+
               <input
                 required
                 maxLength={100}
@@ -930,6 +1025,7 @@ const response = await fetch(
               <label>
                 Email Address <span className="required-star">*</span>
               </label>
+
               <input
                 required
                 type="email"
@@ -946,6 +1042,7 @@ const response = await fetch(
               <label>
                 Contact Number <span className="required-star">*</span>
               </label>
+
               <input
                 required
                 type="tel"
